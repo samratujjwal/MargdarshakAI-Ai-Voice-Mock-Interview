@@ -45,3 +45,23 @@ Frontend Vercel par deploy hoga, backend Render par. Frontend ko API ka URL chah
 1. REST me session kaise design karte ho? REST me session ek resource hai. POST se session create hota hai, GET by id se session milta hai, aur uske questions alag GET se milte hain. Session ka state created se active aur phir completed hota hai.
 2. Validation frontend ya backend par kyon? Dono par, par backend final hai. Frontend validation user ko turant feedback deta hai, par backend validation hi data ko galat input se bachata hai kyunki frontend ko bypass kiya ja sakta hai.
 3. Summary screen kyon zaroori hai? Summary screen user ko confirm karne ka mauka deti hai. Galat topics ya count se interview shuru ho jaye to poora session kharab hota hai, isliye confirm karne se pehle saari choices ek jagah dikhani chahiye.
+
+## Day 3 — Voice Core: TTS + STT + States
+
+### Kya banaya
+
+Day 3 me interview screen banayi hai, jisme ek samay par ek question dikhta hai. Agent question ko awaaz me padhta hai, candidate mic se bolkar jawab deta hai, aur uska transcript screen par dikhta hai. Status line hamesha dikhti hai — Ready, Speaking, Listening ya Processing. Aaj answers ko DB me save nahi kiya, aur repeat, skip, end, evaluation ya report bhi nahi banaye.
+
+### Kaise banaya
+
+Interview screen `client/src/components/Interview.jsx` me hai. Question ke liye TTS `window.speechSynthesis` se bolta hai, aur STT `window.SpeechRecognition || window.webkitSpeechRecognition` se sunta hai, language en-IN, interim results on. Speak karne se pehle listening band hoti hai, aur sunne se pehle speaking band hoti hai, isliye TTS aur STT kabhi ek saath nahi chalte. Stop dabane par status thodi der Processing dikhta hai, phir Ready ho jata hai. Mic deny ya unsupported browser par saaf error aur Retry button dikhta hai, aur question ya transcript kabhi clear nahi hota.
+
+### Kyon aise banaya
+
+Web Speech API isliye chuna kyunki ye browser me free hai, koi key ya paid service nahi chahiye, aur latency kam hai. TTS aur STT ko ek saath chalane se mic agent ki awaaz ko hi jawab samajh leta, isliye dono ko hamesha alag rakha. Interim transcript live dikhta hai taaki user ko pata chale mic sun raha hai, aur final transcript hi asli jawab hai jo aage save hoga. Status line isliye hai taaki user ko hamesha pata rahe system abhi bol raha hai, sun raha hai, ya taiyaar hai.
+
+### Interview Q&A
+
+1. Web Speech API kya hai? Web Speech API browser ka built-in voice feature hai. Isse do kaam hote hain — speechSynthesis text ko awaaz me bolta hai, aur SpeechRecognition mic se boli hui awaaz ko text me badalta hai. Ye free hai aur koi key nahi chahiye, par accuracy aur voice browser par depend karte hain.
+2. Interim aur final transcript me kya farak hai? Interim transcript wo text hai jo recognition abhi guess kar raha hai, ye bolte hue badalta rehta hai. Final transcript wo text hai jo recognition ne pakka kar liya hai, ye badalta nahi. Sirf final transcript ko hi jawab ke roop me save karna chahiye.
+3. TTS aur STT ek saath kyon nahi chala sakte? Agar agent bol raha ho aur mic bhi on ho, to mic agent ki awaaz ko candidate ka jawab samajh lega. Isliye ek shuru karne se pehle dusre ko band karna zaroori hai, taaki transcript me sirf candidate ki awaaz aaye.

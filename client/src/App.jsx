@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-const API_URL = 'http://localhost:5000';
+import Interview from './components/Interview.jsx';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const ALL_TOPICS = ['React', 'Node.js', 'DSA', 'System Design', 'SQL'];
 const ALL_DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Mixed'];
 const ALL_COUNTS = [3, 5, 8, 10];
@@ -81,6 +82,9 @@ function App() {
     setError('');
     setScreen('setup');
   }
+  if (screen === 'interview' && session) {
+    return <Interview session={session} questions={questions} onExit={() => setScreen('created')} />;
+  }
   if (screen === 'created' && session) {
     return (
       <div className="container">
@@ -95,6 +99,7 @@ function App() {
             <li key={question._id || question.questionId}>{question.questionText}</li>
           ))}
         </ol>
+        <button type="button" onClick={() => setScreen('interview')}>Start Interview</button>
         <button type="button" onClick={startNewInterview}>Start a new interview</button>
       </div>
     );

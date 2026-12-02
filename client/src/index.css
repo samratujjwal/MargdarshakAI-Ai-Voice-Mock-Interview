@@ -51,6 +51,30 @@ select {
   border-radius: 8px;
   padding: 12px;
 }
+.question-text {
+  font-size: 24px;
+  line-height: 1.5;
+}
+.status-line {
+  font-weight: 600;
+}
+.tag {
+  display: inline-block;
+  border: 1px solid #888888;
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin-right: 8px;
+}
+.transcript {
+  border: 1px solid #cccccc;
+  border-radius: 8px;
+  padding: 12px;
+  min-height: 64px;
+}
+.transcript-interim {
+  opacity: 0.6;
+  font-style: italic;
+}
 ol {
   padding-left: 24px;
 }
