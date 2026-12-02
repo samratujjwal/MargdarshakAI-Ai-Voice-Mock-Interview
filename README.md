@@ -65,3 +65,43 @@ Web Speech API isliye chuna kyunki ye browser me free hai, koi key ya paid servi
 1. Web Speech API kya hai? Web Speech API browser ka built-in voice feature hai. Isse do kaam hote hain — speechSynthesis text ko awaaz me bolta hai, aur SpeechRecognition mic se boli hui awaaz ko text me badalta hai. Ye free hai aur koi key nahi chahiye, par accuracy aur voice browser par depend karte hain.
 2. Interim aur final transcript me kya farak hai? Interim transcript wo text hai jo recognition abhi guess kar raha hai, ye bolte hue badalta rehta hai. Final transcript wo text hai jo recognition ne pakka kar liya hai, ye badalta nahi. Sirf final transcript ko hi jawab ke roop me save karna chahiye.
 3. TTS aur STT ek saath kyon nahi chala sakte? Agar agent bol raha ho aur mic bhi on ho, to mic agent ki awaaz ko candidate ka jawab samajh lega. Isliye ek shuru karne se pehle dusre ko band karna zaroori hai, taaki transcript me sirf candidate ki awaaz aaye.
+
+## Day 4 — Answer Capture: Submit / Skip / End + Resume
+
+### Kya banaya
+
+Day 4 me har jawab turant MongoDB me save hota hai. Submit Answer se transcript save hota hai, Skip se skipped mark hota hai, Repeat Question se question dobara bola jata hai, aur End Interview se session complete hota hai aur counts dikhte hain. Refresh karne par candidate pehle unanswered question par wapas aata hai, purane answers ke saath. CORS ko bhi fix kiya — ab 5173, 5174 aur 5175 teeno allow hain.
+
+### Kaise banaya
+
+Server me teen naye routes hain — POST /api/sessions/:id/answers, GET /api/sessions/:id/answers aur POST /api/sessions/:id/complete. Answer save karte waqt sessionId + questionId par unique index lagaya hai, isliye double-click par bhi ek hi answer banta hai, purana update hota hai. Interview screen khulte hi questions aur answers dono ek saath load hote hain, har question answered, skipped ya pending mark hota hai, aur shuruaat pehle pending question se hoti hai. Draft transcript alag rakha hai, isliye aage-peeche jaane par jawab kho nahi jata.
+
+### Kyon aise banaya
+
+Save-on-submit isliye chuna kyunki network ya browser band hone par bhi progress na khoye — har jawab turant DB me jata hai. Unique index isliye zaroori hai kyunki frontend par button disable karna hi kaafi nahi hai, double-click ya network retry se duplicate ban sakta hai, aur DB level par rok hi pakka hai. Resume server se isliye banaya kyunki localStorage me sirf session id hai, answers ka sach server par hai — refresh par server se load karne se hamesha sahi state milti hai.
+
+### Interview Q&A
+
+1. Duplicate answer kaise rokte ho? Duplicate ko do jagah rokte hain. Frontend par Submit dabate hi button disable ho jata hai, aur backend par sessionId + questionId par unique index hai, isliye dobara save karne par purana answer update hota hai, naya nahi banta.
+2. Refresh par resume kaise kaam karta hai? Refresh par localStorage se sirf session id milti hai. Us id se server se questions aur answers dono load hote hain, har question answered, skipped ya pending mark hota hai, aur interview pehle pending question se shuru hota hai.
+3. Save-on-submit kyon, end par ek saath kyon nahi? Agar saare answers end par save hote to beech me browser band hone ya network fail hone par poora interview kho jata. Har jawab turant save karne se progress hamesha safe rehti hai.
+
+## Day 5 — Evaluation Engine: Gemini Scores + Feedback
+
+### Kya banaya
+
+Day 5 me har save kiye gaye jawab ki evaluation hoti hai. Complete screen par Evaluate Answers dabane se Gemini har answered jawab ko 5 criteria par 0-10 score deta hai — accuracy, depth, clarity, relevance, communication — overall average aur 2-line feedback ke saath. Skipped ya khali jawab ko score nahi milta, sirf "Cannot evaluate reliably" message milta hai. Agar Gemini fail ho jaye to evaluation pending save hoti hai, app crash nahi karta. Note: evaluate karne se pehle server ke .env file me GEMINI_API_KEY set karna zaroori hai — bina key ke evaluation clear error degi.
+
+### Kaise banaya
+
+Server me ek evaluation service hai jo Gemini model gemini-2.5-flash ko fixed rubric ke saath call karta hai, temperature 0.2 par taaki scoring consistent rahe. Har call 30 second ka timeout aur sirf 1 retry rakhta hai. POST /api/sessions/:id/evaluate saare answered jawab evaluate karta hai aur GET /api/sessions/:id/evaluations unhe question order me deta hai. Dobara evaluate karne par purani evaluation wapas milti hai, duplicate nahi banta. API key sirf server ke .env me hai, GEMINI_API_KEY naam se.
+
+### Kyon aise banaya
+
+Fixed rubric aur low temperature isliye chuna kyunki bina rubric ke Gemini ka score har baar alag aata, aur candidate ko fair comparison chahiye. Skipped jawab ko score isliye nahi milta kyunki khali jawab par number dena jhootha score hota — "cannot evaluate" kehna zyada imaandaar hai. Key server side isliye rakhi kyunki frontend me key hoti to koi bhi use dekh aur chura sakta tha, aur server se call karne par key kabhi browser tak nahi pahunchti.
+
+### Interview Q&A
+
+1. Evaluation kaise kaam karti hai? Evaluation ek service hai jo candidate ke jawab ko Gemini ko bhejti hai. Gemini use fixed rubric par 5 criteria me score karta hai, overall average nikalta hai, aur 2-line feedback deta hai — kya achha tha aur kya kami thi.
+2. Temperature low kyon rakha hai? Temperature batata hai model kitna random jawab de. Low temperature par model zyada consistent aur predictable score deta hai, isliye same jawab par har baar lagbhag wahi score aata hai.
+3. API key frontend me kyon nahi rakhte? Frontend ka code browser me sabko dikhta hai. Agar key wahan hoti to koi bhi use copy karke apne liye use kar sakta tha. Server side key kabhi browser tak nahi pahunchti, isliye wahi safe jagah hai.

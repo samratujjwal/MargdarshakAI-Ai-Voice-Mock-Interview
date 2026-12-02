@@ -6,7 +6,11 @@ const connectDB = require('./db/connection');
 const healthRouter = require('./routes/health');
 const sessionsRouter = require('./routes/sessions');
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
+const allowedOrigins = ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175'];
+if (process.env.CLIENT_URL && !allowedOrigins.includes(process.env.CLIENT_URL)) {
+  allowedOrigins.push(process.env.CLIENT_URL);
+}
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 app.use('/health', healthRouter);
 app.use('/api/sessions', sessionsRouter);

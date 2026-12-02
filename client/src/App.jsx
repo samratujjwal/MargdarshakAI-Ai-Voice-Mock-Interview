@@ -83,7 +83,7 @@ function App() {
     setScreen('setup');
   }
   if (screen === 'interview' && session) {
-    return <Interview session={session} questions={questions} onExit={() => setScreen('created')} />;
+    return <Interview session={session} questions={questions} apiUrl={API_URL} onExit={() => setScreen('created')} onSetup={startNewInterview} />;
   }
   if (screen === 'created' && session) {
     return (

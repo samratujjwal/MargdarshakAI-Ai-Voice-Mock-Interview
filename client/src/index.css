@@ -51,6 +51,12 @@ select {
   border-radius: 8px;
   padding: 12px;
 }
+.confirm {
+  border: 1px solid #888888;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 12px 0;
+}
 .question-text {
   font-size: 24px;
   line-height: 1.5;
