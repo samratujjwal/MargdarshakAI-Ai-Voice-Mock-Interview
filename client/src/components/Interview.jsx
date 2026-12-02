@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-function Interview({ session, questions, apiUrl, onExit, onSetup }) {
+import { apiFetch } from '../utils/api.js';
+function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }) {
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [typeMode, setTypeMode] = useState(false);
   const [localQuestions, setLocalQuestions] = useState(questions);
   const [answersMap, setAnswersMap] = useState({});
   const [index, setIndex] = useState(0);
@@ -20,6 +23,34 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
   const timerRef = useRef(null);
   const draftsRef = useRef({});
   const question = localQuestions[index];
+  function draftKey(questionId) {
+    return 'aiVoiceMockInterviewDraft:' + session._id + ':' + questionId;
+  }
+  function readDraft(questionId) {
+    try {
+      return window.localStorage.getItem(draftKey(questionId)) || '';
+    } catch (err) {
+      return '';
+    }
+  }
+  function writeDraft(questionId, value) {
+    try {
+      if (value && value.trim() !== '') {
+        window.localStorage.setItem(draftKey(questionId), value);
+      } else {
+        window.localStorage.removeItem(draftKey(questionId));
+      }
+    } catch (err) {
+      return;
+    }
+  }
+  function clearDraft(questionId) {
+    try {
+      window.localStorage.removeItem(draftKey(questionId));
+    } catch (err) {
+      return;
+    }
+  }
   function setStatusBoth(value) {
     statusRef.current = value;
     setStatus(value);
@@ -72,13 +103,23 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
       utterance.voice = preferred;
     }
     utterance.onend = () => setStatusBoth('Ready');
-    utterance.onerror = () => setStatusBoth('Ready');
+    utterance.onerror = (event) => {
+      if (event.error !== 'canceled' && event.error !== 'interrupted') {
+        setError('Speech failed. Press Retry to hear the question again.');
+      }
+      setStatusBoth('Ready');
+    };
     try {
       setStatusBoth('Speaking');
       window.speechSynthesis.speak(utterance);
     } catch (err) {
+      setError('Speech failed. Press Retry to hear the question again.');
       setStatusBoth('Ready');
     }
+  }
+  function retrySpeak() {
+    cancelSpeaking();
+    speakQuestion();
   }
   function startListening() {
     if (!speechSupported) {
@@ -167,7 +208,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     }
     const nextQuestion = localQuestions[nextIndex];
     const saved = answersMap[nextQuestion.questionId];
-    setFinalText(saved && saved.status === 'answered' ? saved.transcript : draftsRef.current[nextQuestion.questionId] || '');
+    setFinalText(saved && saved.status === 'answered' ? saved.transcript : draftsRef.current[nextQuestion.questionId] || readDraft(nextQuestion.questionId));
     setInterim('');
     setError('');
     setStatusBoth('Ready');
@@ -194,11 +235,13 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     setSaving(true);
     setStatusBoth('Saving');
     setError('');
+    const idempotencyKey = window.crypto.randomUUID();
     try {
-      const response = await fetch(`${apiUrl}/api/sessions/${session._id}/answers`, {
+      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/answers`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId: question.questionId, transcript, status: answerStatus })
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ questionId: question.questionId, transcript, status: answerStatus }),
+        idempotencyKey
       });
       const data = await response.json();
       if (!response.ok) {
@@ -209,11 +252,12 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
       const nextMap = { ...answersMap, [question.questionId]: { transcript: data.answer.transcript, status: data.answer.status } };
       setAnswersMap(nextMap);
       delete draftsRef.current[question.questionId];
+      clearDraft(question.questionId);
       setSaving(false);
       setStatusBoth('Ready');
       moveToNextPending(nextMap);
     } catch (err) {
-      setError('Server could not be reached. Please check that the server is running and try again.');
+      setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
       setStatusBoth('Ready');
     } finally {
       setSaving(false);
@@ -227,7 +271,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     setStatusBoth('Saving');
     setError('');
     try {
-      const response = await fetch(`${apiUrl}/api/sessions/${session._id}/complete`, { method: 'POST' });
+      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/complete`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) {
         setError(data.error || 'Interview could not be ended. Please try again.');
@@ -237,7 +281,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
       setCompleted({ answeredCount: data.answeredCount, skippedCount: data.skippedCount, totalCount: data.totalCount });
       setStatusBoth('Ready');
     } catch (err) {
-      setError('Server could not be reached. Please check that the server is running and try again.');
+      setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
       setStatusBoth('Ready');
     } finally {
       setSaving(false);
@@ -247,7 +291,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     setEvaluating(true);
     setEvalError('');
     try {
-      const response = await fetch(`${apiUrl}/api/sessions/${session._id}/evaluate`, { method: 'POST' });
+      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/evaluate`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) {
         setEvalError(data.error || 'Evaluation failed. Please try again.');
@@ -255,7 +299,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
       }
       setEvaluations(data.evaluations || []);
     } catch (err) {
-      setEvalError('Server could not be reached. Please check that the server is running and try again.');
+      setEvalError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
     } finally {
       setEvaluating(false);
     }
@@ -269,39 +313,48 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     }
     onExit();
   }
-  useEffect(() => {
-    async function loadInterview() {
-      try {
-        const questionsResponse = await fetch(`${apiUrl}/api/sessions/${session._id}/questions`);
-        const questionsData = await questionsResponse.json();
-        const fetchedQuestions = questionsData.questions || [];
-        if (fetchedQuestions.length > 0) {
-          setLocalQuestions(fetchedQuestions);
-        }
-        const answersResponse = await fetch(`${apiUrl}/api/sessions/${session._id}/answers`);
-        const answersData = await answersResponse.json();
-        const map = {};
-        (answersData.answers || []).forEach((item) => {
-          map[item.questionId] = { transcript: item.transcript, status: item.status };
-        });
-        setAnswersMap(map);
-        const list = fetchedQuestions.length > 0 ? fetchedQuestions : questions;
-        if (session.status === 'completed') {
+  async function loadInterview() {
+    setLoadFailed(false);
+    setError('');
+    try {
+      const questionsResponse = await apiFetch(`${apiUrl}/api/sessions/${session._id}/questions`);
+      const questionsData = await questionsResponse.json();
+      const fetchedQuestions = questionsData.questions || [];
+      if (fetchedQuestions.length > 0) {
+        setLocalQuestions(fetchedQuestions);
+      }
+      const answersResponse = await apiFetch(`${apiUrl}/api/sessions/${session._id}/answers`);
+      const answersData = await answersResponse.json();
+      const map = {};
+      (answersData.answers || []).forEach((item) => {
+        map[item.questionId] = { transcript: item.transcript, status: item.status };
+      });
+      setAnswersMap(map);
+      const list = fetchedQuestions.length > 0 ? fetchedQuestions : questions;
+      if (session.status === 'completed') {
+        setCompleted(countsFrom(map, list.length));
+      } else {
+        const firstPending = firstPendingIndex(list, map);
+        if (firstPending === -1 && list.length > 0) {
           setCompleted(countsFrom(map, list.length));
         } else {
-          const firstPending = firstPendingIndex(list, map);
-          if (firstPending === -1 && list.length > 0) {
-            setCompleted(countsFrom(map, list.length));
-          } else if (firstPending > 0) {
-            setIndex(firstPending);
+          const target = firstPending > 0 ? firstPending : 0;
+          setIndex(target);
+          const targetQuestion = list[target];
+          if (targetQuestion) {
+            const saved = map[targetQuestion.questionId];
+            setFinalText(saved && saved.status === 'answered' ? saved.transcript : readDraft(targetQuestion.questionId));
           }
         }
-      } catch (err) {
-        setError('Saved answers could not be loaded. Please check that the server is running.');
-      } finally {
-        setLoaded(true);
       }
+    } catch (err) {
+      setLoadFailed(true);
+      setError(err.message || 'Saved answers could not be loaded. Please check that the server is running.');
+    } finally {
+      setLoaded(true);
     }
+  }
+  useEffect(() => {
     loadInterview();
     return () => {
       cancelSpeaking();
@@ -313,12 +366,19 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
     };
   }, []);
   useEffect(() => {
+    if (!loaded || !question || answersMap[question.questionId]) {
+      return;
+    }
+    const draft = finalText + (interim ? (finalText ? ' ' + interim : interim) : '');
+    writeDraft(question.questionId, draft);
+  }, [finalText, interim, index, loaded]);
+  useEffect(() => {
     if (!completed) {
       return;
     }
     async function loadEvaluations() {
       try {
-        const response = await fetch(`${apiUrl}/api/sessions/${session._id}/evaluations`);
+        const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/evaluations`);
         const data = await response.json();
         if (response.ok) {
           setEvaluations(data.evaluations || []);
@@ -386,6 +446,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
             })}
           </div>
         )}
+        <button type="button" onClick={onViewReport}>View Report</button>
         <button type="button" onClick={onSetup}>Back to Setup</button>
       </div>
     );
@@ -396,6 +457,18 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
         <h1>AI Voice Mock Interview</h1>
         <h2>Interview</h2>
         <p>Loading interview...</p>
+      </div>
+    );
+  }
+  if (loadFailed) {
+    return (
+      <div className="container">
+        <h1>AI Voice Mock Interview</h1>
+        <h2>Interview</h2>
+        <p>Session id: {session._id}</p>
+        <p role="alert" className="error">{error || 'Interview could not be loaded. Please check that the server is running and try again.'}</p>
+        <button type="button" onClick={loadInterview}>Retry</button>
+        <button type="button" onClick={exitInterview}>Back to session</button>
       </div>
     );
   }
@@ -441,8 +514,29 @@ function Interview({ session, questions, apiUrl, onExit, onSetup }) {
         </div>
       )}
       <button type="button" onClick={speakQuestion} disabled={status === 'Speaking' || status === 'Listening' || saving}>Speak Question</button>
-      <button type="button" onClick={startListening} disabled={status === 'Speaking' || status === 'Listening' || !speechSupported || saving}>Start Listening</button>
-      <button type="button" onClick={stopListening} disabled={status !== 'Listening'}>Stop Listening</button>
+      <button type="button" onClick={retrySpeak} disabled={status === 'Listening' || saving}>Retry Speech</button>
+      <button type="button" onClick={() => setTypeMode(!typeMode)} disabled={saving}>{typeMode ? 'Use voice instead' : 'Type instead'}</button>
+      {typeMode ? (
+        <div>
+          <label htmlFor="typed-answer">Your answer</label>
+          <textarea
+            id="typed-answer"
+            value={finalText}
+            onChange={(event) => {
+              setFinalText(event.target.value);
+              if (question) {
+                draftsRef.current[question.questionId] = event.target.value;
+              }
+            }}
+            rows={4}
+          />
+        </div>
+      ) : (
+        <div>
+          <button type="button" onClick={startListening} disabled={status === 'Speaking' || status === 'Listening' || !speechSupported || saving}>Start Listening</button>
+          <button type="button" onClick={stopListening} disabled={status !== 'Listening'}>Stop Listening</button>
+        </div>
+      )}
       <button type="button" onClick={() => saveAnswer('answered')} disabled={finalText.trim() === '' || saving || isAnswered}>{isAnswered ? 'Saved' : 'Submit Answer'}</button>
       <button type="button" onClick={() => saveAnswer('skipped')} disabled={saving}>Skip</button>
       <button type="button" onClick={() => goTo(index - 1)} disabled={index <= 0 || saving}>Previous question</button>

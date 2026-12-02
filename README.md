@@ -105,3 +105,43 @@ Fixed rubric aur low temperature isliye chuna kyunki bina rubric ke Gemini ka sc
 1. Evaluation kaise kaam karti hai? Evaluation ek service hai jo candidate ke jawab ko Gemini ko bhejti hai. Gemini use fixed rubric par 5 criteria me score karta hai, overall average nikalta hai, aur 2-line feedback deta hai — kya achha tha aur kya kami thi.
 2. Temperature low kyon rakha hai? Temperature batata hai model kitna random jawab de. Low temperature par model zyada consistent aur predictable score deta hai, isliye same jawab par har baar lagbhag wahi score aata hai.
 3. API key frontend me kyon nahi rakhte? Frontend ka code browser me sabko dikhta hai. Agar key wahan hoti to koi bhi use copy karke apne liye use kar sakta tha. Server side key kabhi browser tak nahi pahunchti, isliye wahi safe jagah hai.
+
+## Day 6 — Structured Report + History
+
+### Kya banaya
+
+Day 6 me har session ki poori report khulti hai — overall score, summary, strengths, improvement areas aur har question ka card, transcript aur scores ke saath. Past Interviews section me purane sessions latest first dikhte hain, aur har row se uski report khulti hai. Refresh ke baad bhi history aur report kaam karte hain, kyunki data server se aata hai.
+
+### Kaise banaya
+
+Server par ek report route hai jo Session, questions, answers aur evaluations ko jodkar ek hi response banata hai. Overall score sirf evaluated jawabon ka average hai, strengths aur improvement areas criteria ke real averages se nikalte hain. Client me ek Report page hai jo ye data dikhata hai, aur setup screen par Past Interviews list hai jo GET /api/sessions se aati hai.
+
+### Kyon aise banaya
+
+Report server par assemble isliye ki kyunki wahi single source of truth hai — frontend par score jodne se alag-alag jagah alag number dikh sakta tha. Overall score me skipped aur pending jawab isliye nahi gine kyunki unka koi score hai hi nahi, unhe ginna average ko galat karta. Strengths aur improvements real averages se isliye banaye kyunki generic tareef ya salah candidate ki asli kamzori nahi batati.
+
+### Interview Q&A
+
+1. Report kaise banti hai? Report ek server route banata hai jo session, questions, answers aur evaluations ko ek saath jodta hai. Overall score evaluated jawabon ka average hota hai, aur strengths aur improvement areas criteria ke real averages se nikalte hain.
+2. Overall score me skipped jawab kyon nahi ginte? Skipped jawab ka koi score hota hi nahi. Agar use zero maan kar average me gin lete to overall score galat kam ho jata. Isliye average sirf un jawabon ka nikalta hai jinka score hai.
+3. Refresh ke baad history kaise rehti hai? History localStorage se nahi, server se aati hai. GET /api/sessions saare sessions latest first deta hai, isliye refresh ke baad bhi poori list wapas mil jati hai.
+
+## Day 7 — Reliability: Timeouts, Retries, Drafts, Typed Fallback
+
+### Kya banaya
+
+Day 7 me har API call ek central helper se jati hai jisme 10 second timeout aur safe retry hai. Answer submit karte waqt idempotency key banti hai, isliye double-click par bhi ek hi answer save hota hai. Aadha bola jawab draft ke roop me localStorage me save hota hai aur refresh ke baad wapas milta hai. Mic na chale to "Type instead" se jawab type karke submit kar sakte hain. Har screen par loading, empty aur error states saaf dikhte hain.
+
+### Kaise banaya
+
+Client me ek apiFetch helper hai jo AbortController se 10 second timeout lagata hai. GET requests ek baar retry hoti hain, POST sirf tab retry hoti hai jab uske paas idempotency key ho — wahi key dobara bhejkar server purana answer wapas deta hai, duplicate nahi banata. Answer model me idempotencyKey field add kiya hai. Draft session id + question id ki key se localStorage me save hota hai, submit ya skip par clear ho jata hai.
+
+### Kyon aise banaya
+
+Timeout isliye zaroori hai kyunki bina timeout ke band server par app hamesha atak jata hai — user ko pata hi nahi chalta kya hua. GET retry safe hai kyunki GET kuch badalta nahi, par POST retry bina key ke duplicate bana sakta hai, isliye POST ke liye key zaroori hai. Draft localStorage me isliye hai kyunki refresh ya crash par bhi candidate ka aadha jawab na khoye — yehi reliability ka matlab hai.
+
+### Interview Q&A
+
+1. Idempotency key kya hoti hai? Idempotency key ek unique id hai jo har submit ke saath server ko bheji jati hai. Agar wahi key dobara aaye to server samajh jata hai ye wahi request hai aur purana answer wapas de deta hai, naya nahi banata — isse double-click par bhi duplicate nahi banta.
+2. Timeout kyon lagate hain? Timeout ek limit hai — agar server 10 second me jawab na de to request band karke error dikhaya jata hai. Bina timeout ke app hamesha loading par atak sakta hai aur user ko pata nahi chalta ki server band hai.
+3. Draft kyon save karte hain? Draft candidate ka aadha likha ya bola jawab hai. Agar beech me page refresh ho ya mic band ho jaye to draft se wahi jawab wapas mil jata hai, aur candidate ko dobara bolna nahi padta.

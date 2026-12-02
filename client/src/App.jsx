@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import Interview from './components/Interview.jsx';
+import Report from './components/Report.jsx';
+import { apiFetch } from './utils/api.js';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const ALL_TOPICS = ['React', 'Node.js', 'DSA', 'System Design', 'SQL'];
 const ALL_DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Mixed'];
@@ -14,6 +16,10 @@ function App() {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [reportSessionId, setReportSessionId] = useState(null);
+  const [reportBack, setReportBack] = useState('setup');
+  const [pastSessions, setPastSessions] = useState([]);
+  const [pastLoading, setPastLoading] = useState(false);
   useEffect(() => {
     const savedId = window.localStorage.getItem(STORAGE_KEY);
     if (!savedId) {
@@ -22,13 +28,13 @@ function App() {
     async function loadSavedSession() {
       setLoading(true);
       try {
-        const sessionResponse = await fetch(`${API_URL}/api/sessions/${savedId}`);
+        const sessionResponse = await apiFetch(`${API_URL}/api/sessions/${savedId}`);
         if (!sessionResponse.ok) {
           window.localStorage.removeItem(STORAGE_KEY);
           return;
         }
         const sessionData = await sessionResponse.json();
-        const questionsResponse = await fetch(`${API_URL}/api/sessions/${savedId}/questions`);
+        const questionsResponse = await apiFetch(`${API_URL}/api/sessions/${savedId}/questions`);
         const questionsData = await questionsResponse.json();
         setSession(sessionData.session);
         setQuestions(questionsData.questions || []);
@@ -44,6 +50,34 @@ function App() {
     }
     loadSavedSession();
   }, []);
+  useEffect(() => {
+    if (screen !== 'setup') {
+      return;
+    }
+    async function loadPastSessions() {
+      setPastLoading(true);
+      try {
+        const response = await apiFetch(`${API_URL}/api/sessions`);
+        const data = await response.json();
+        const list = data.sessions || [];
+        const withScores = await Promise.all(list.map(async (item) => {
+          try {
+            const reportResponse = await apiFetch(`${API_URL}/api/sessions/${item._id}/report`);
+            const reportData = await reportResponse.json();
+            return { ...item, overallScore: reportData.overallScore === undefined ? null : reportData.overallScore };
+          } catch (err) {
+            return { ...item, overallScore: null };
+          }
+        }));
+        setPastSessions(withScores);
+      } catch (err) {
+        setPastSessions([]);
+      } finally {
+        setPastLoading(false);
+      }
+    }
+    loadPastSessions();
+  }, [screen]);
   function toggleTopic(topic) {
     if (topics.includes(topic)) {
       setTopics(topics.filter((item) => item !== topic));
@@ -55,7 +89,7 @@ function App() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API_URL}/api/sessions`, {
+      const response = await apiFetch(`${API_URL}/api/sessions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topics, difficulty, count })
@@ -70,7 +104,7 @@ function App() {
       window.localStorage.setItem(STORAGE_KEY, data.session._id);
       setScreen('created');
     } catch (err) {
-      setError('Server could not be reached. Please check that the server is running and try again.');
+      setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
     } finally {
       setLoading(false);
     }
@@ -82,8 +116,16 @@ function App() {
     setError('');
     setScreen('setup');
   }
+  function openReport(id, backScreen) {
+    setReportSessionId(id);
+    setReportBack(backScreen);
+    setScreen('report');
+  }
+  if (screen === 'report' && reportSessionId) {
+    return <Report sessionId={reportSessionId} apiUrl={API_URL} onBack={() => setScreen(reportBack)} />;
+  }
   if (screen === 'interview' && session) {
-    return <Interview session={session} questions={questions} apiUrl={API_URL} onExit={() => setScreen('created')} onSetup={startNewInterview} />;
+    return <Interview session={session} questions={questions} apiUrl={API_URL} onExit={() => setScreen('created')} onSetup={startNewInterview} onViewReport={() => openReport(session._id, 'created')} />;
   }
   if (screen === 'created' && session) {
     return (
@@ -156,6 +198,19 @@ function App() {
         </select>
       </div>
       <button type="button" onClick={() => setScreen('summary')} disabled={topics.length === 0}>Start</button>
+      <h3>Past Interviews</h3>
+      {pastLoading ? (
+        <p>Loading past interviews...</p>
+      ) : pastSessions.length === 0 ? (
+        <p>No interviews yet — start your first one.</p>
+      ) : (
+        pastSessions.map((item) => (
+          <div key={item._id}>
+            <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Topics: {item.topics.join(', ')}, Difficulty: {item.difficulty}, Status: {item.status}, Questions: {item.questionCount}, Overall: {item.overallScore === null || item.overallScore === undefined ? 'Not evaluated' : item.overallScore + ' / 10'}</p>
+            <button type="button" onClick={() => openReport(item._id, 'setup')}>View Report</button>
+          </div>
+        ))
+      )}
     </div>
   );
 }

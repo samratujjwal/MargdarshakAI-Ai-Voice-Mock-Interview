@@ -104,9 +104,20 @@ router.post('/:id/answers', async (req, res) => {
     if (!sessionQuestion) {
       return res.status(400).json({ error: 'Question does not belong to this session.' });
     }
+    const idempotencyKey = req.header('x-idempotency-key') || null;
+    if (idempotencyKey) {
+      const existing = await Answer.findOne({ sessionId: session._id, questionId, idempotencyKey });
+      if (existing) {
+        return res.status(200).json({ answer: existing });
+      }
+    }
+    const update = { transcript: answerStatus === 'skipped' ? '' : transcript.trim(), status: answerStatus };
+    if (idempotencyKey) {
+      update.idempotencyKey = idempotencyKey;
+    }
     const savedAnswer = await Answer.findOneAndUpdate(
       { sessionId: session._id, questionId },
-      { transcript: answerStatus === 'skipped' ? '' : transcript.trim(), status: answerStatus },
+      update,
       { upsert: true, new: true, runValidators: true }
     );
     return res.status(200).json({ answer: savedAnswer });
@@ -288,6 +299,108 @@ router.get('/:id/evaluations', async (req, res) => {
     return res.status(200).json({ evaluations: ordered });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to get session evaluations.' });
+  }
+});
+router.get('/:id/report', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: 'Session not found.' });
+  }
+  try {
+    const session = await Session.findById(req.params.id);
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found.' });
+    }
+    const questions = await SessionQuestion.find({ sessionId: session._id }).sort({ position: 1 });
+    const answers = await Answer.find({ sessionId: session._id });
+    const evaluations = await Evaluation.find({ sessionId: session._id });
+    const answerByQuestion = {};
+    answers.forEach((item) => {
+      answerByQuestion[item.questionId] = item;
+    });
+    const evaluationByQuestion = {};
+    evaluations.forEach((item) => {
+      evaluationByQuestion[item.questionId] = item;
+    });
+    const answeredCount = answers.filter((item) => item.status === 'answered').length;
+    const skippedCount = answers.filter((item) => item.status === 'skipped').length;
+    const evaluatedList = evaluations.filter((item) => item.overallScore !== null && item.overallScore !== undefined);
+    const pendingCount = evaluations.filter((item) => {
+      const answer = answerByQuestion[item.questionId];
+      return (item.overallScore === null || item.overallScore === undefined) && answer && answer.status === 'answered';
+    }).length;
+    const overallScore = evaluatedList.length === 0
+      ? null
+      : Math.round((evaluatedList.reduce((sum, item) => sum + item.overallScore, 0) / evaluatedList.length) * 10) / 10;
+    const criteria = [
+      { key: 'scoreAccuracy', name: 'Accuracy', tip: 'Revise the core concepts and check each fact before answering.' },
+      { key: 'scoreDepth', name: 'Depth', tip: 'Add the why and how behind the answer, with one concrete example.' },
+      { key: 'scoreClarity', name: 'Clarity', tip: 'Answer in short, clear sentences and avoid filler words.' },
+      { key: 'scoreRelevance', name: 'Relevance', tip: 'Answer only what the question asks and cut unrelated details.' },
+      { key: 'scoreCommunication', name: 'Communication', tip: 'Speak at a steady pace and structure the answer with a clear start and end.' }
+    ];
+    const averages = criteria.map((item) => ({
+      name: item.name,
+      average: evaluatedList.length === 0
+        ? null
+        : Math.round((evaluatedList.reduce((sum, entry) => sum + entry[item.key], 0) / evaluatedList.length) * 10) / 10,
+      tip: item.tip
+    }));
+    const sortedDesc = averages.filter((item) => item.average !== null).sort((a, b) => b.average - a.average);
+    const sortedAsc = averages.filter((item) => item.average !== null).sort((a, b) => a.average - b.average);
+    let strengths = [];
+    if (sortedDesc.length > 0) {
+      const strong = sortedDesc.filter((item) => item.average >= 7).slice(0, 2);
+      strengths = (strong.length > 0 ? strong : sortedDesc.slice(0, 2)).map((item) => ({ name: item.name, average: item.average }));
+    }
+    const improvementAreas = sortedAsc.slice(0, 2).map((item) => ({ name: item.name, average: item.average, tip: item.tip }));
+    const isComplete = session.status === 'completed';
+    let summary;
+    if (evaluatedList.length === 0) {
+      summary = 'No evaluated answers yet — press Evaluate first.';
+    } else {
+      const strongest = sortedDesc[0];
+      const weakest = sortedAsc[0];
+      summary = 'Overall score ' + overallScore + ' out of 10 across ' + evaluatedList.length + ' evaluated answer' + (evaluatedList.length === 1 ? '' : 's') + ' (' + answeredCount + ' answered, ' + skippedCount + ' skipped). Strongest area is ' + strongest.name + ' at ' + strongest.average + ' out of 10, weakest is ' + weakest.name + ' at ' + weakest.average + ' out of 10.';
+    }
+    if (!isComplete) {
+      summary = 'Incomplete interview — ' + summary;
+    }
+    const items = questions.map((item) => {
+      const answer = answerByQuestion[item.questionId];
+      const evaluation = evaluationByQuestion[item.questionId];
+      const hasScore = evaluation && evaluation.overallScore !== null && evaluation.overallScore !== undefined;
+      return {
+        questionId: item.questionId,
+        position: item.position,
+        questionText: item.questionText,
+        topic: item.topic,
+        difficulty: item.difficulty,
+        transcript: answer ? answer.transcript : '',
+        status: answer ? answer.status : 'pending',
+        scores: hasScore ? {
+          accuracy: evaluation.scoreAccuracy,
+          depth: evaluation.scoreDepth,
+          clarity: evaluation.scoreClarity,
+          relevance: evaluation.scoreRelevance,
+          communication: evaluation.scoreCommunication,
+          overall: evaluation.overallScore
+        } : null,
+        feedback: evaluation ? evaluation.feedback : '',
+        confidence: evaluation ? evaluation.confidence : null
+      };
+    });
+    return res.status(200).json({
+      session: { id: session._id, topics: session.topics, difficulty: session.difficulty, questionCount: session.questionCount, status: session.status, createdAt: session.createdAt },
+      counts: { total: questions.length, answered: answeredCount, skipped: skippedCount, evaluated: evaluatedList.length, pending: pendingCount },
+      overallScore,
+      summary,
+      strengths,
+      improvementAreas,
+      items,
+      isComplete
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to build report.' });
   }
 });
 module.exports = router;
