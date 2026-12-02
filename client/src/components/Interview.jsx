@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
+import Header from './Header.jsx';
 function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }) {
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -405,152 +406,186 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
   }, [index, loaded]);
   if (completed) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview Complete</h2>
-        <p>Session id: {session._id}</p>
-        <p>Answered: {completed.answeredCount}</p>
-        <p>Skipped: {completed.skippedCount}</p>
-        <p>Total questions: {completed.totalCount}</p>
-        <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
-        {evalError && (
-          <div>
-            <p role="alert" className="error">{evalError}</p>
-            <button type="button" onClick={evaluateAnswers} disabled={evaluating}>Retry</button>
+      <>
+        <Header info={session.topics.join(', ') + ' — Completed'} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview Complete</h2>
+            <p>Session id: <span className="session-id">{session._id}</span></p>
+            <p>Answered: {completed.answeredCount}</p>
+            <p>Skipped: {completed.skippedCount}</p>
+            <p>Total questions: {completed.totalCount}</p>
+            <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
+            {evalError && (
+              <div>
+                <p role="alert" className="error">{evalError}</p>
+                <button type="button" onClick={evaluateAnswers} disabled={evaluating}>Retry</button>
+              </div>
+            )}
           </div>
-        )}
-        {evaluations.length > 0 && (
-          <div>
-            <h3>Evaluation</h3>
-            {evaluations.map((item) => {
-              const itemQuestion = localQuestions.find((entry) => entry.questionId === item.questionId);
-              const itemAnswer = answersMap[item.questionId];
-              const transcript = itemAnswer ? itemAnswer.transcript : '';
-              const shortTranscript = transcript.length > 120 ? transcript.slice(0, 120) + '...' : transcript;
-              return (
-                <div key={item.questionId}>
-                  <p className="question-text">{itemQuestion ? itemQuestion.questionText : item.questionId}</p>
-                  {shortTranscript && <p>Your answer: {shortTranscript}</p>}
-                  {item.overallScore === null || item.overallScore === undefined ? (
-                    <p>{item.feedback}</p>
-                  ) : (
-                    <div>
-                      <p>Accuracy: {item.scoreAccuracy} / 10, Depth: {item.scoreDepth} / 10, Clarity: {item.scoreClarity} / 10, Relevance: {item.scoreRelevance} / 10, Communication: {item.scoreCommunication} / 10</p>
-                      <p>Overall: {item.overallScore} / 10</p>
+          {evaluations.length > 0 && (
+            <div className="card">
+              <h3>Evaluation</h3>
+              {evaluations.map((item) => {
+                const itemQuestion = localQuestions.find((entry) => entry.questionId === item.questionId);
+                const itemAnswer = answersMap[item.questionId];
+                const transcript = itemAnswer ? itemAnswer.transcript : '';
+                const shortTranscript = transcript.length > 120 ? transcript.slice(0, 120) + '...' : transcript;
+                return (
+                  <div key={item.questionId}>
+                    <p className="question-text">{itemQuestion ? itemQuestion.questionText : item.questionId}</p>
+                    {shortTranscript && <p>Your answer: {shortTranscript}</p>}
+                    {item.overallScore === null || item.overallScore === undefined ? (
                       <p>{item.feedback}</p>
-                      <p>Confidence: {item.confidence}</p>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    ) : (
+                      <div>
+                        <p>Accuracy: {item.scoreAccuracy} / 10, Depth: {item.scoreDepth} / 10, Clarity: {item.scoreClarity} / 10, Relevance: {item.scoreRelevance} / 10, Communication: {item.scoreCommunication} / 10</p>
+                        <p>Overall: {item.overallScore} / 10</p>
+                        <p>{item.feedback}</p>
+                        <p>Confidence: {item.confidence}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="card-actions">
+            <button type="button" onClick={onViewReport}>View Report</button>
+            <button type="button" className="btn-secondary" onClick={onSetup}>Back to Setup</button>
           </div>
-        )}
-        <button type="button" onClick={onViewReport}>View Report</button>
-        <button type="button" onClick={onSetup}>Back to Setup</button>
-      </div>
+        </div>
+      </>
     );
   }
   if (!loaded) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview</h2>
-        <p>Loading interview...</p>
-      </div>
+      <>
+        <Header info={null} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview</h2>
+            <p>Loading interview...</p>
+          </div>
+        </div>
+      </>
     );
   }
   if (loadFailed) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview</h2>
-        <p>Session id: {session._id}</p>
-        <p role="alert" className="error">{error || 'Interview could not be loaded. Please check that the server is running and try again.'}</p>
-        <button type="button" onClick={loadInterview}>Retry</button>
-        <button type="button" onClick={exitInterview}>Back to session</button>
-      </div>
+      <>
+        <Header info={null} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview</h2>
+            <p>Session id: <span className="session-id">{session._id}</span></p>
+            <p role="alert" className="error">{error || 'Interview could not be loaded. Please check that the server is running and try again.'}</p>
+            <button type="button" onClick={loadInterview}>Retry</button>
+            <button type="button" className="btn-secondary" onClick={exitInterview}>Back to session</button>
+          </div>
+        </div>
+      </>
     );
   }
   if (!question) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview</h2>
-        <p>No questions in this session.</p>
-        <button type="button" onClick={exitInterview}>Back to session</button>
-      </div>
+      <>
+        <Header info={session.topics.join(', ')} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview</h2>
+            <p>No questions in this session.</p>
+            <button type="button" onClick={exitInterview}>Back to session</button>
+          </div>
+        </div>
+      </>
     );
   }
   const saved = answersMap[question.questionId];
   const isAnswered = saved && saved.status === 'answered';
   const isSkipped = saved && saved.status === 'skipped';
+  const headerInfo = session.topics.join(', ') + ' — Question ' + (index + 1) + ' of ' + localQuestions.length + ' — ' + status;
   return (
-    <div className="container">
-      <h1>AI Voice Mock Interview</h1>
-      <h2>Interview</h2>
-      <p>Session id: {session._id}</p>
-      <p>Question {index + 1} of {localQuestions.length}</p>
-      <p className="question-text">{question.questionText}</p>
-      <p>
-        <span className="tag">Topic: {question.topic}</span>
-        <span className="tag">Difficulty: {question.difficulty}</span>
-        {isAnswered && <span className="tag">Saved</span>}
-        {isSkipped && <span className="tag">Skipped</span>}
-      </p>
-      <p className="status-line">Status: {status}</p>
-      {!speechSupported && <p role="alert" className="error">Voice recognition is not supported in this browser. Please use Chrome on desktop.</p>}
-      {error && (
-        <div>
-          <p role="alert" className="error">{error}</p>
-          <button type="button" onClick={startListening}>Retry</button>
+    <>
+      <Header info={headerInfo} />
+      <div className="container with-action-bar">
+        <h2>Interview</h2>
+        <p>Session id: <span className="session-id">{session._id}</span></p>
+        <div className="interview-grid">
+          <div className="card">
+            <p className="question-meta">Question {index + 1} of {localQuestions.length} — Topic: {question.topic} — Difficulty: {question.difficulty}</p>
+            <p className="question-text">{question.questionText}</p>
+            <p>
+              {isAnswered && <span className="tag saved-tag">Saved</span>}
+              {isSkipped && <span className="tag">Skipped</span>}
+            </p>
+            <p className="status-line" aria-live="polite">Status: {status}</p>
+            {!speechSupported && <p role="alert" className="error">Voice recognition is not supported in this browser. Please use Chrome on desktop.</p>}
+            {error && (
+              <div>
+                <p role="alert" className="error">{error}</p>
+                <button type="button" onClick={startListening}>Retry</button>
+              </div>
+            )}
+            {showConfirm && (
+              <div className="confirm">
+                <p>End the interview? Your saved answers will stay saved.</p>
+                <button type="button" onClick={endInterview} disabled={saving}>Yes, end interview</button>
+                <button type="button" className="btn-secondary" onClick={() => setShowConfirm(false)} disabled={saving}>Cancel</button>
+              </div>
+            )}
+            <button type="button" className="btn-text" onClick={retrySpeak} disabled={status === 'Listening' || saving}>Retry Speech</button>
+            <div>
+              <button type="button" className="btn-secondary" onClick={() => goTo(index - 1)} disabled={index <= 0 || saving}>Previous question</button>
+              <button type="button" className="btn-secondary" onClick={() => goTo(index + 1)} disabled={index >= localQuestions.length - 1 || saving}>Next question</button>
+            </div>
+            {index >= localQuestions.length - 1 && <p>This is the last question.</p>}
+            <button type="button" className="btn-text" onClick={exitInterview}>Back to session</button>
+          </div>
+          <div className="card">
+            <h3>Your answer (transcript)</h3>
+            <button type="button" className="btn-secondary" onClick={() => setTypeMode(!typeMode)} disabled={saving}>{typeMode ? 'Use voice instead' : 'Type instead'}</button>
+            {typeMode ? (
+              <div>
+                <label htmlFor="typed-answer">Your answer</label>
+                <textarea
+                  id="typed-answer"
+                  value={finalText}
+                  onChange={(event) => {
+                    setFinalText(event.target.value);
+                    if (question) {
+                      draftsRef.current[question.questionId] = event.target.value;
+                    }
+                  }}
+                  rows={4}
+                />
+              </div>
+            ) : (
+              <div className="transcript">
+                {finalText && <p>{finalText}</p>}
+                {interim && <p className="transcript-interim">{interim}</p>}
+                {!finalText && !interim && <p>Your spoken answer will appear here.</p>}
+              </div>
+            )}
+          </div>
         </div>
-      )}
-      {showConfirm && (
-        <div className="confirm">
-          <p>End the interview? Your saved answers will stay saved.</p>
-          <button type="button" onClick={endInterview} disabled={saving}>Yes, end interview</button>
-          <button type="button" onClick={() => setShowConfirm(false)} disabled={saving}>Cancel</button>
-        </div>
-      )}
-      <button type="button" onClick={speakQuestion} disabled={status === 'Speaking' || status === 'Listening' || saving}>Speak Question</button>
-      <button type="button" onClick={retrySpeak} disabled={status === 'Listening' || saving}>Retry Speech</button>
-      <button type="button" onClick={() => setTypeMode(!typeMode)} disabled={saving}>{typeMode ? 'Use voice instead' : 'Type instead'}</button>
-      {typeMode ? (
-        <div>
-          <label htmlFor="typed-answer">Your answer</label>
-          <textarea
-            id="typed-answer"
-            value={finalText}
-            onChange={(event) => {
-              setFinalText(event.target.value);
-              if (question) {
-                draftsRef.current[question.questionId] = event.target.value;
-              }
-            }}
-            rows={4}
-          />
-        </div>
-      ) : (
-        <div>
-          <button type="button" onClick={startListening} disabled={status === 'Speaking' || status === 'Listening' || !speechSupported || saving}>Start Listening</button>
-          <button type="button" onClick={stopListening} disabled={status !== 'Listening'}>Stop Listening</button>
-        </div>
-      )}
-      <button type="button" onClick={() => saveAnswer('answered')} disabled={finalText.trim() === '' || saving || isAnswered}>{isAnswered ? 'Saved' : 'Submit Answer'}</button>
-      <button type="button" onClick={() => saveAnswer('skipped')} disabled={saving}>Skip</button>
-      <button type="button" onClick={() => goTo(index - 1)} disabled={index <= 0 || saving}>Previous question</button>
-      <button type="button" onClick={() => goTo(index + 1)} disabled={index >= localQuestions.length - 1 || saving}>Next question</button>
-      <button type="button" onClick={() => setShowConfirm(true)} disabled={saving}>End Interview</button>
-      <button type="button" onClick={exitInterview}>Back to session</button>
-      {index >= localQuestions.length - 1 && <p>This is the last question.</p>}
-      <h3>Your answer (transcript)</h3>
-      <div className="transcript">
-        {finalText && <p>{finalText}</p>}
-        {interim && <p className="transcript-interim">{interim}</p>}
-        {!finalText && !interim && <p>Your spoken answer will appear here.</p>}
       </div>
-    </div>
+      <div className="action-bar">
+        <div className="action-bar-inner">
+          <div className="action-group">
+            <button type="button" className="btn-secondary" onClick={speakQuestion} disabled={status === 'Speaking' || status === 'Listening' || saving}>Repeat Question</button>
+          </div>
+          <div className="action-group">
+            <button type="button" className={status === 'Listening' ? 'mic-button listening' : 'mic-button'} onClick={status === 'Listening' ? stopListening : startListening} disabled={status === 'Speaking' || !speechSupported || saving}>{status === 'Listening' ? 'Stop Listening' : 'Start Listening'}</button>
+          </div>
+          <div className="action-group">
+            <button type="button" onClick={() => saveAnswer('answered')} disabled={finalText.trim() === '' || saving || isAnswered}>{isAnswered ? 'Saved' : 'Submit Answer'}</button>
+            <button type="button" className="btn-text" onClick={() => saveAnswer('skipped')} disabled={saving}>Skip</button>
+            <button type="button" className="btn-text action-end" onClick={() => setShowConfirm(true)} disabled={saving}>End Interview</button>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 export default Interview;

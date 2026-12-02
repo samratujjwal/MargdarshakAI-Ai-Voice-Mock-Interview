@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
+import Header from './Header.jsx';
 function Report({ sessionId, apiUrl, onBack }) {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -44,102 +45,126 @@ function Report({ sessionId, apiUrl, onBack }) {
   }, [sessionId]);
   if (loading) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview Report</h2>
-        <p>Loading report...</p>
-      </div>
+      <>
+        <Header info={null} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview Report</h2>
+            <p>Loading report...</p>
+          </div>
+        </div>
+      </>
     );
   }
   if (error && !report) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview Report</h2>
-        <p role="alert" className="error">{error}</p>
-        <button type="button" onClick={loadReport}>Retry</button>
-        <button type="button" onClick={onBack}>Back</button>
-      </div>
+      <>
+        <Header info={null} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview Report</h2>
+            <p role="alert" className="error">{error}</p>
+            <button type="button" onClick={loadReport}>Retry</button>
+            <button type="button" className="btn-secondary" onClick={onBack}>Back</button>
+          </div>
+        </div>
+      </>
     );
   }
   if (!report) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Interview Report</h2>
-        <p>No report found for this session.</p>
-        <button type="button" onClick={onBack}>Back</button>
-      </div>
+      <>
+        <Header info={null} />
+        <div className="container">
+          <div className="card">
+            <h2>Interview Report</h2>
+            <p>No report found for this session.</p>
+            <button type="button" onClick={onBack}>Back</button>
+          </div>
+        </div>
+      </>
     );
   }
   const date = new Date(report.session.createdAt).toLocaleString('en-IN');
+  const headerInfo = report.session.topics.join(', ') + ' — ' + report.session.difficulty + ' — ' + date;
   return (
-    <div className="container">
-      <h1>AI Voice Mock Interview</h1>
-      <h2>Interview Report</h2>
-      {!report.isComplete && <p role="alert" className="error">Incomplete interview</p>}
-      <p>Topics: {report.session.topics.join(', ')}</p>
-      <p>Difficulty: {report.session.difficulty}</p>
-      <p>Date: {date}</p>
-      <p>Answered: {report.counts.answered} of {report.counts.total}, Skipped: {report.counts.skipped}, Evaluated: {report.counts.evaluated}, Pending: {report.counts.pending}</p>
-      {report.overallScore === null || report.overallScore === undefined ? (
-        <div>
-          <p>Not evaluated yet</p>
-          <button type="button" onClick={evaluateAndReload} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate'}</button>
+    <>
+      <Header info={headerInfo} />
+      <div className="container">
+        <h2>Interview Report</h2>
+        {!report.isComplete && <p role="alert" className="error">Incomplete interview</p>}
+        <div className="card">
+          <p>Topics: {report.session.topics.join(', ')}</p>
+          <p>Difficulty: {report.session.difficulty}</p>
+          <p>Date: {date}</p>
+          <p>Answered: {report.counts.answered} of {report.counts.total}, Skipped: {report.counts.skipped}, Evaluated: {report.counts.evaluated}, Pending: {report.counts.pending}</p>
+          {report.overallScore === null || report.overallScore === undefined ? (
+            <div>
+              <p>Not evaluated yet</p>
+              <button type="button" onClick={evaluateAndReload} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate'}</button>
+            </div>
+          ) : (
+            <p>Overall score: {report.overallScore} / 10</p>
+          )}
+          {error && <p role="alert" className="error">{error}</p>}
         </div>
-      ) : (
-        <p>Overall score: {report.overallScore} / 10</p>
-      )}
-      <p>{report.summary}</p>
-      {error && <p role="alert" className="error">{error}</p>}
-      {report.strengths.length > 0 && (
-        <div>
-          <h3>Strengths</h3>
-          <ul>
-            {report.strengths.map((item) => (
-              <li key={item.name}>{item.name}: {item.average} / 10</li>
-            ))}
-          </ul>
+        <div className="card">
+          <h3>Summary</h3>
+          <p>{report.summary}</p>
         </div>
-      )}
-      {report.improvementAreas.length > 0 && (
-        <div>
-          <h3>Areas to improve</h3>
-          <ul>
-            {report.improvementAreas.map((item) => (
-              <li key={item.name}>{item.name}: {item.average} / 10 — {item.tip}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {report.items.length === 0 ? (
-        <p>No questions in this session.</p>
-      ) : (
-        report.items.map((item) => (
-          <div key={item.questionId}>
-            <p className="question-text">{item.questionText}</p>
-            <p>
-              <span className="tag">Topic: {item.topic}</span>
-              <span className="tag">Difficulty: {item.difficulty}</span>
-              <span className="tag">Status: {item.status}</span>
-            </p>
-            {item.transcript && <p>Your answer: {item.transcript}</p>}
-            {item.scores ? (
-              <div>
-                <p>Accuracy: {item.scores.accuracy} / 10, Depth: {item.scores.depth} / 10, Clarity: {item.scores.clarity} / 10, Relevance: {item.scores.relevance} / 10, Communication: {item.scores.communication} / 10</p>
-                <p>Overall: {item.scores.overall} / 10</p>
-                <p>{item.feedback}</p>
-                <p>Confidence: {item.confidence}</p>
-              </div>
-            ) : (
-              <p>{item.feedback || 'Not evaluated yet.'}</p>
-            )}
+        {report.strengths.length > 0 && (
+          <div className="card">
+            <h3>Strengths</h3>
+            <ul>
+              {report.strengths.map((item) => (
+                <li key={item.name}>{item.name}: {item.average} / 10</li>
+              ))}
+            </ul>
           </div>
-        ))
-      )}
-      <button type="button" onClick={onBack}>Back</button>
-      <button type="button" onClick={() => window.print()}>Print</button>
-    </div>
+        )}
+        {report.improvementAreas.length > 0 && (
+          <div className="card">
+            <h3>Areas to improve</h3>
+            <ul>
+              {report.improvementAreas.map((item) => (
+                <li key={item.name}>{item.name}: {item.average} / 10 — {item.tip}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {report.items.length === 0 ? (
+          <p>No questions in this session.</p>
+        ) : (
+          <div className="report-cards">
+            {report.items.map((item) => (
+              <div key={item.questionId} className="report-card">
+                <p className="question-text">{item.questionText}</p>
+                <p>
+                  <span className="tag">Topic: {item.topic}</span>
+                  <span className="tag">Difficulty: {item.difficulty}</span>
+                  <span className="tag">Status: {item.status}</span>
+                </p>
+                {item.transcript && <p>Your answer: {item.transcript}</p>}
+                {item.scores ? (
+                  <div>
+                    <p>Accuracy: {item.scores.accuracy} / 10, Depth: {item.scores.depth} / 10, Clarity: {item.scores.clarity} / 10, Relevance: {item.scores.relevance} / 10, Communication: {item.scores.communication} / 10</p>
+                    <p>Overall: {item.scores.overall} / 10</p>
+                    <p>{item.feedback}</p>
+                    <p>Confidence: {item.confidence}</p>
+                  </div>
+                ) : (
+                  <p>{item.feedback || 'Not evaluated yet.'}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="card-actions">
+          <button type="button" onClick={onBack}>Back</button>
+          <button type="button" className="btn-secondary" onClick={() => window.print()}>Print</button>
+        </div>
+      </div>
+    </>
   );
 }
 export default Report;

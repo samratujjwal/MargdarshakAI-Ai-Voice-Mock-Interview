@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Interview from './components/Interview.jsx';
 import Report from './components/Report.jsx';
+import Header from './components/Header.jsx';
 import { apiFetch } from './utils/api.js';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const ALL_TOPICS = ['React', 'Node.js', 'DSA', 'System Design', 'SQL'];
@@ -129,89 +130,109 @@ function App() {
   }
   if (screen === 'created' && session) {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Session Created</h2>
-        <p>Session id: {session._id}</p>
-        <p>Topics: {session.topics.join(', ')}</p>
-        <p>Difficulty: {session.difficulty}</p>
-        <p>Questions: {session.questionCount}</p>
-        <ol>
-          {questions.map((question) => (
-            <li key={question._id || question.questionId}>{question.questionText}</li>
-          ))}
-        </ol>
-        <button type="button" onClick={() => setScreen('interview')}>Start Interview</button>
-        <button type="button" onClick={startNewInterview}>Start a new interview</button>
-      </div>
+      <>
+        <Header info={session.topics.join(', ') + ' — ' + session.questionCount + ' questions'} />
+        <div className="container">
+          <div className="card">
+            <h2>Session Created</h2>
+            <p>Session id: <span className="session-id">{session._id}</span></p>
+            <p>Topics: {session.topics.join(', ')}</p>
+            <p>Difficulty: {session.difficulty}</p>
+            <p>Questions: {session.questionCount}</p>
+            <ol>
+              {questions.map((question) => (
+                <li key={question._id || question.questionId}>{question.questionText}</li>
+              ))}
+            </ol>
+            <div className="card-actions">
+              <button type="button" onClick={() => setScreen('interview')}>Start Interview</button>
+              <button type="button" className="btn-secondary" onClick={startNewInterview}>Start a new interview</button>
+            </div>
+          </div>
+        </div>
+      </>
     );
   }
   if (screen === 'summary') {
     return (
-      <div className="container">
-        <h1>AI Voice Mock Interview</h1>
-        <h2>Summary</h2>
-        <p>Topics: {topics.join(', ')}</p>
-        <p>Difficulty: {difficulty}</p>
-        <p>Question count: {count}</p>
-        <p>Questions come from the mock provider.</p>
-        {error && <p role="alert" className="error">{error}</p>}
-        <button type="button" onClick={confirmStart} disabled={loading}>{loading ? 'Creating...' : 'Confirm Start'}</button>
-        <button type="button" onClick={() => setScreen('setup')} disabled={loading}>Back / Edit</button>
-      </div>
+      <>
+        <Header info={topics.join(', ') + ' — ' + count + ' questions'} />
+        <div className="container">
+          <div className="card">
+            <h2>Summary</h2>
+            <p>Topics: {topics.join(', ')}</p>
+            <p>Difficulty: {difficulty}</p>
+            <p>Question count: {count}</p>
+            <p>Questions come from the mock provider.</p>
+            {error && <p role="alert" className="error">{error}</p>}
+            <div className="card-actions">
+              <button type="button" onClick={confirmStart} disabled={loading}>{loading ? 'Creating...' : 'Confirm Start'}</button>
+              <button type="button" className="btn-secondary" onClick={() => setScreen('setup')} disabled={loading}>Back / Edit</button>
+            </div>
+          </div>
+        </div>
+      </>
     );
   }
   return (
-    <div className="container">
-      <h1>AI Voice Mock Interview</h1>
-      <h2>Setup your interview</h2>
-      {loading && <p>Loading saved session...</p>}
-      {error && <p role="alert" className="error">{error}</p>}
-      <fieldset>
-        <legend>Topics</legend>
-        <div className="chips">
-          {ALL_TOPICS.map((topic) => (
-            <label key={topic} className="chip">
-              <input type="checkbox" checked={topics.includes(topic)} onChange={() => toggleTopic(topic)} />
-              {topic}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Difficulty</legend>
-        <div className="chips">
-          {ALL_DIFFICULTIES.map((level) => (
-            <label key={level} className="chip">
-              <input type="radio" name="difficulty" value={level} checked={difficulty === level} onChange={() => setDifficulty(level)} />
-              {level}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <div>
-        <label htmlFor="count">Question count</label>
-        <select id="count" value={count} onChange={(event) => setCount(Number(event.target.value))}>
-          {ALL_COUNTS.map((value) => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
-      </div>
-      <button type="button" onClick={() => setScreen('summary')} disabled={topics.length === 0}>Start</button>
-      <h3>Past Interviews</h3>
-      {pastLoading ? (
-        <p>Loading past interviews...</p>
-      ) : pastSessions.length === 0 ? (
-        <p>No interviews yet — start your first one.</p>
-      ) : (
-        pastSessions.map((item) => (
-          <div key={item._id}>
-            <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Topics: {item.topics.join(', ')}, Difficulty: {item.difficulty}, Status: {item.status}, Questions: {item.questionCount}, Overall: {item.overallScore === null || item.overallScore === undefined ? 'Not evaluated' : item.overallScore + ' / 10'}</p>
-            <button type="button" onClick={() => openReport(item._id, 'setup')}>View Report</button>
+    <>
+      <Header info={null} />
+      <div className="container">
+        <div className="card">
+          <h2>Setup your interview</h2>
+          {loading && <p>Loading saved session...</p>}
+          {error && <p role="alert" className="error">{error}</p>}
+          <fieldset>
+            <legend>Topics</legend>
+            <div className="chips">
+              {ALL_TOPICS.map((topic) => (
+                <label key={topic} className="chip">
+                  <input type="checkbox" checked={topics.includes(topic)} onChange={() => toggleTopic(topic)} />
+                  {topic}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Difficulty</legend>
+            <div className="chips">
+              {ALL_DIFFICULTIES.map((level) => (
+                <label key={level} className="chip">
+                  <input type="radio" name="difficulty" value={level} checked={difficulty === level} onChange={() => setDifficulty(level)} />
+                  {level}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
+            <label htmlFor="count">Question count</label>
+            <select id="count" value={count} onChange={(event) => setCount(Number(event.target.value))}>
+              {ALL_COUNTS.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
           </div>
-        ))
-      )}
-    </div>
+          <div className="card-actions">
+            <button type="button" onClick={() => setScreen('summary')} disabled={topics.length === 0}>Start</button>
+          </div>
+        </div>
+        <div className="card">
+          <h3>Past Interviews</h3>
+          {pastLoading ? (
+            <p>Loading past interviews...</p>
+          ) : pastSessions.length === 0 ? (
+            <p>No interviews yet — start your first one.</p>
+          ) : (
+            pastSessions.map((item) => (
+              <div key={item._id} className="history-row">
+                <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Topics: {item.topics.join(', ')}, Difficulty: {item.difficulty}, Status: {item.status}, Questions: {item.questionCount}, Overall: {item.overallScore === null || item.overallScore === undefined ? 'Not evaluated' : item.overallScore + ' / 10'}</p>
+                <button type="button" onClick={() => openReport(item._id, 'setup')}>View Report</button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 export default App;

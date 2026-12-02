@@ -2,6 +2,189 @@
 
 A voice mock interview app. The agent asks questions aloud, the candidate answers by voice, answers are transcribed and evaluated, and a structured report is generated.
 
+Demo URL: User to fill after deploy
+
+## Features
+
+- Interview setup: pick topics, difficulty and question count, review a summary, create a session.
+- Voice interview: the question is spoken aloud (text-to-speech), the candidate answers by voice (speech-to-text) with a live transcript.
+- Typed fallback: if the mic is unavailable, the candidate can type the answer instead.
+- Answer controls: Submit, Skip, Repeat Question, End Interview, resume after refresh.
+- Draft safety: a half-spoken answer is saved as a draft and survives a page refresh.
+- Failure handling: 10-second timeouts, safe retries, idempotent submits (double-click saves one answer), clear error + Retry on every screen.
+- Gemini evaluation: each answer is scored on accuracy, depth, clarity, relevance and communication, with an overall score, feedback and a confidence level.
+- Structured report: overall score, summary, strengths, areas to improve, one card per question.
+- History: past interviews listed latest first with their overall scores, each with its own report.
+- Responsive and accessible: works at 360px and 1280px, keyboard-only flow, visible focus, status announced to screen readers.
+
+## Tech stack
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Frontend | React + Vite | Component UI with a fast dev server and a small production build. |
+| Backend | Node.js + Express | One language across the stack, simple REST APIs, easy to deploy on Render. |
+| Database | MongoDB + Mongoose | Sessions and answers are JSON-like documents; flexible schema, simple references by session id. |
+| Voice | Web Speech API (browser) | No extra service or key needed for speech; works in Chrome on desktop. |
+| Evaluation | Google Gemini (`gemini-2.5-flash`) | Scores free-form answers against a fixed rubric and returns structured JSON. |
+| Deploy | Vercel (frontend), Render (backend), MongoDB Atlas (database) | Free tiers, each part deploys from the same repo. |
+
+## Architecture
+
+```text
+Browser (Chrome, React app on Vercel)
+  |
+  | HTTPS / REST (VITE_API_URL)
+  v
+Express server (Render)
+  |-- MongoDB Atlas (sessions, session_questions, answers, evaluations)
+  |-- Gemini API (evaluation only, server-side key)
+  |-- Question provider adapter (mock data today, MargdarshakAI source later)
+```
+
+The question provider is a single adapter file (`server/src/providers/questionProvider.js`). Only that file changes when the real MargdarshakAI question source is connected; the rest of the server never touches question data directly.
+
+## Setup (local run)
+
+Prerequisites: Node.js 22 and a local MongoDB running on `mongodb://localhost:27017`.
+
+```bash
+git clone <your-repo-url>
+cd ai-voice-mock-interview
+cd server
+cp .env.example .env
+npm install
+npm run seed
+npm start
+```
+
+The server prints `Server running on port 5000`. In a second terminal:
+
+```bash
+cd client
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Open the URL Vite prints (usually `http://localhost:5173`). The seed script creates one demo session with 5 questions.
+
+## Environment variables
+
+Server (`server/.env.example`):
+
+| Name | Example |
+| --- | --- |
+| `PORT` | `5000` |
+| `MONGODB_URI` | `mongodb://localhost:27017/ai-mock-interview` |
+| `CLIENT_URL` | `http://localhost:5173` |
+| `GEMINI_API_KEY` | `YOUR_GEMINI_API_KEY_HERE` |
+
+Client (`client/.env.example`):
+
+| Name | Example |
+| --- | --- |
+| `VITE_API_URL` | `http://localhost:5000` |
+
+For deploy values, see `DEPLOY.md`. Never commit a real key or password.
+
+## API routes
+
+Base URL is the server root (locally `http://localhost:5000`).
+
+| Method | Path | Purpose | Success | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `/health` | Server health check | 200 `{"status":"ok","day":1}` | — |
+| GET | `/` | Server running message | 200 text | — |
+| POST | `/api/sessions` | Create a session (topics, difficulty, count) | 201 `{session, questions}` | 400 invalid topics, difficulty or count |
+| GET | `/api/sessions` | List sessions, latest first | 200 `{sessions}` | — |
+| GET | `/api/sessions/:id` | Get one session | 200 `{session}` | 404 session not found |
+| GET | `/api/sessions/:id/questions` | Get a session's questions in order | 200 `{questions}` | 404 session not found |
+| POST | `/api/sessions/:id/answers` | Save an answer (or skip) for one question | 200 `{answer}` | 400 invalid input or question not in session; 404 session not found |
+| GET | `/api/sessions/:id/answers` | Get a session's answers in question order | 200 `{answers}` | 404 session not found |
+| POST | `/api/sessions/:id/complete` | Mark a session completed | 200 `{session, answeredCount, skippedCount, totalCount}` | 404 session not found |
+| POST | `/api/sessions/:id/evaluate` | Evaluate all answered questions with Gemini | 200 `{evaluations, evaluatedCount, pendingCount, skippedCount}` | 500 `GEMINI_API_KEY` not set; 404 session not found |
+| GET | `/api/sessions/:id/evaluations` | Get a session's evaluations in question order | 200 `{evaluations}` | 404 session not found |
+| GET | `/api/sessions/:id/report` | Get the structured report for a session | 200 `{session, counts, overallScore, summary, strengths, improvementAreas, items, isComplete}` | 404 session not found |
+
+## Database schema
+
+MongoDB database `ai-mock-interview`, 4 collections. All models use Mongoose timestamps (`createdAt`, `updatedAt`).
+
+**sessions**
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| topics | String[] | Required, from React, Node.js, DSA, System Design, SQL |
+| difficulty | String | Required, Easy, Medium, Hard or Mixed |
+| questionCount | Number | Required, min 1 |
+| status | String | `created`, `active` or `completed`; default `created` |
+
+**session_questions**
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| sessionId | ObjectId | Reference to sessions, indexed |
+| questionId | String | Required, for example `react-1` |
+| questionText | String | Required |
+| category | String | Required, `Technical` |
+| topic | String | Required |
+| difficulty | String | Required, Easy, Medium or Hard |
+| position | Number | Required, 0-based order in the session |
+
+**answers**
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| sessionId | ObjectId | Reference to sessions |
+| questionId | String | Required |
+| transcript | String | Empty when skipped |
+| status | String | `answered`, `skipped` or `pending`; default `pending` |
+| idempotencyKey | String | Indexed, dedupes double submits |
+
+Unique index on `(sessionId, questionId)`: one answer per question per session. The GET answers response also carries `position` from the question order.
+
+**evaluations**
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| sessionId | ObjectId | Reference to sessions, indexed |
+| questionId | String | Required |
+| scoreAccuracy, scoreDepth, scoreClarity, scoreRelevance, scoreCommunication | Number | Each 0–10, null when not evaluable |
+| overallScore | Number | 0–10, average of the 5 scores rounded to 1 decimal, null when not evaluable |
+| feedback | String | 2 lines of simple English, or a stored message when not evaluable |
+| confidence | String | `high` or `low`; low when the transcript is under 5 words |
+
+## Provider choices, trade-offs and limitations
+
+- **Questions come from a mock provider** (`server/src/providers/questionProvider.js`, 31 questions across 5 topics). This is a stand-in until the real MargdarshakAI question source is connected. Only the adapter file needs to change.
+- **Web Speech API works best in Chrome on desktop.** Other browsers may lack speech recognition or speak with a different voice. There is no server-side speech service.
+- **Gemini needs a key.** Without `GEMINI_API_KEY` set on the server, evaluation returns a clear 500 error and saves nothing; answers stay pending and can be evaluated later.
+- **No auth.** Anyone with the URL can create sessions and see history. This is a demo assignment build, not a multi-user product.
+- **Evaluation is one Gemini call per answer** with a 30-second timeout and 1 retry. Slow or failed calls leave the answer pending with a Retry button.
+- **Render free tier sleeps.** The first request after idle can take up to a minute; the client timeout is 10 seconds per request, so a cold start may show the server-unreachable error once — press Retry.
+
+## Testing
+
+See `docs/TESTING.md` for the full manual checklist (happy path, API checks, failure/recovery scenario) and the smoke script (`server/scripts/smoke.js`). Results are filled in by the tester — no results are invented here.
+
+## Demo video
+
+Demo video link: User to fill after recording (script in `docs/DEMO_SCRIPT.md`).
+
+## Known limitations
+
+- No login, no user accounts, no per-user history.
+- Mock questions only — 31 questions, 5 topics, no real MargdarshakAI bank yet.
+- Voice depends on the browser: no voice on browsers without Web Speech support.
+- No PDF export of the report (the report page has a Print button instead).
+- Free-tier hosting: Render sleeps when idle, Atlas M0 has storage limits.
+
+## What would be improved with more time
+
+1. Real MargdarshakAI question bank behind the provider adapter, with per-company question sets.
+2. Login and per-user history, so one candidate cannot see another candidate's sessions.
+3. PDF export of the report and a proper proctoring check (tab-switch detection) for real interviews.
+
 ## Day 1 — Foundation + DB + Question Provider
 
 ### Kya banaya
@@ -145,3 +328,43 @@ Timeout isliye zaroori hai kyunki bina timeout ke band server par app hamesha at
 1. Idempotency key kya hoti hai? Idempotency key ek unique id hai jo har submit ke saath server ko bheji jati hai. Agar wahi key dobara aaye to server samajh jata hai ye wahi request hai aur purana answer wapas de deta hai, naya nahi banata — isse double-click par bhi duplicate nahi banta.
 2. Timeout kyon lagate hain? Timeout ek limit hai — agar server 10 second me jawab na de to request band karke error dikhaya jata hai. Bina timeout ke app hamesha loading par atak sakta hai aur user ko pata nahi chalta ki server band hai.
 3. Draft kyon save karte hain? Draft candidate ka aadha likha ya bola jawab hai. Agar beech me page refresh ho ya mic band ho jaye to draft se wahi jawab wapas mil jata hai, aur candidate ko dobara bolna nahi padta.
+
+## Day 8 — Responsive + Accessible Polish
+
+### Kya banaya
+
+Day 8 me sirf dikhawa aur istemal sudhara — koi naya feature nahi, koi API change nahi. Har screen 360px phone se 1280px desktop tak bina cut text, overlap ya horizontal scroll ke chalti hai. Mic button kam se kam 48px ka hai aur Listening par halka pulse dikhata hai. Har input par real label hai, har button par saaf text hai, focus har jagah dikhta hai, aur status line aria-live se screen reader ko sunai deti hai. Saare 20 slop indicators se bacha gaya — plain white background, system font, 6px corners, ek dark blue-grey button colour, koi gradient nahi, koi fake number nahi.
+
+### Kaise banaya
+
+index.css dobara likha: system font stack, white background, light grey sections (report cards aur history rows), 6px corners har jagah, dark blue-grey primary button, focus-visible par 3px outline, mic button par 48px minimum aur sirf Listening par pulse animation. Interview screen par status line ko aria-live="polite" diya, Saved tag ko green text diya, session id ko monospace diya (sirf id ke liye). Report ke question cards desktop par do column me aate hain, mobile par ek column me.
+
+### Kyon aise banaya
+
+Responsive isliye zaroori hai kyunki candidate phone se bhi interview de sakta hai — 360px par kata hua text ya chhota mic button uska jawab bigaad dega. Accessibility isliye kyunki keyboard se chalana aur screen reader par sunna har user ka haq hai, feature nahi. Slop items isliye hataye kyunki gradient, cream background aur fake stat cards app ko AI-generated jaisa dikhate hain — real app real numbers aur saaf design se pehchana jata hai.
+
+### Interview Q&A
+
+1. aria-live kya hota hai? aria-live ek HTML attribute hai jo screen reader ko batata hai ki is jagah ka text badalte hi use padhna hai. Status line par aria-live="polite" lagane se blind user ko Ready, Speaking ya Listening ka badlav turant sunai deta hai, bina page dobara padhe.
+2. Focus visible kyon zaroori hai? Focus visible ka matlab hai keyboard se Tab dabane par pata chale kaunsa button ya input select hai. Bina outline ke keyboard user andhere me chal raha hota hai — wo nahi jaanta Enter dabane par kya hoga.
+3. Responsive design kya hai? Responsive design ka matlab hai layout screen ki chaudai ke hisab se badal jaye — phone par ek column, desktop par do column — bina text kate ya scroll aaye. Ek hi code har screen size par sahi dikhe, iske liye CSS media queries use hoti hain.
+
+## Day 8 Fix — Platform Layout Redesign
+
+### Kya badla
+
+Upar dark navy header (MargdarshakAI + session info) har screen par dikhta hai. Setup ek saaf card me hai, primary button card ke neeche right side par. Interview screen desktop par do cards me hai — left question card, right transcript card — mobile par stacked. Neeche sticky action bar sirf interview screen par hai: left Repeat Question, centre bada mic button, right Submit Answer, uske paas Skip aur alag End Interview. Report ke har section ka apna white card hai, light grey page par. Logic, API, scoring — kuch nahi badla.
+
+### Kaise banaya
+
+Naya Header component banaya jo har screen par same header dikhata hai. index.css me platform layout likha: 1100px content, white cards, light grey page, 6px corners, dark primary colour, outline/secondary/text button ke alag styles. Mic button ab action bar me hai aur Start/Stop ek hi button se toggle hota hai. Question card me meta line (Question X of N, topic, difficulty) aur semibold question text hai.
+
+### Kyon aise banaya
+
+Pehle saare buttons ek jagah pile the — user ko samajh nahi aata tha kaunsa button kab dabana hai. Alag positions par primary, secondary aur destructive actions rakhne se har button ka kaam saaf dikhta hai — yehi real platform ka pattern hai. Header har screen par isliye hai kyunki user ko hamesha pata rahe wo kis session me hai aur kis question par hai.
+
+### Interview Q&A
+
+1. Sticky action bar kya hoti hai? Sticky action bar ek bar hai jo screen ke neeche chipki rehti hai — page scroll karo to bhi wahi rehti hai. Isse Submit aur mic button hamesha haath ke paas rehte hain, user ko upar scroll nahi karna padta.
+2. Visual hierarchy kya hoti hai? Visual hierarchy ka matlab hai sabse zaroori cheez sabse pehle dikhe — primary button dark aur bada, secondary outline me, text button halka. Isse user bina soche sahi button pehchan leta hai.
+3. Card layout kyon use karte hain? Card layout me har section ek alag dabbe me hota hai — question alag, transcript alag, report ka har hissa alag. Isse page scan karna aasan hota hai aur har cheez ki jagah saaf rehti hai.

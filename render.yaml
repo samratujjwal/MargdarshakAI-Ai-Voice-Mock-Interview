@@ -10,5 +10,9 @@ services:
         sync: false
       - key: MONGODB_URI
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       - key: CLIENT_URL
         sync: false
+      - key: NODE_VERSION
+        value: 22
