@@ -164,8 +164,18 @@ function AnswersPage({ apiUrl }) {
         return;
       }
       setAnswersMap({ ...answersMap, [questionId]: { transcript: data.answer.transcript, status: data.answer.status } });
+      setEvaluations((previous) => previous.filter((item) => item.questionId !== questionId));
       setEditId(null);
       setEditText('');
+      try {
+        const evaluationsResponse = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations`);
+        const evaluationsData = await evaluationsResponse.json();
+        if (evaluationsResponse.ok) {
+          setEvaluations(evaluationsData.evaluations || []);
+        }
+      } catch (err) {
+        setEvaluations((previous) => previous.filter((item) => item.questionId !== questionId));
+      }
     } catch (err) {
       setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
     } finally {
@@ -322,9 +332,6 @@ function AnswersPage({ apiUrl }) {
         )}
         <div className="card-actions">
           <button type="button" className="btn-secondary" onClick={() => navigate('/session/' + sessionId)}>Back to Session</button>
-          {hasEvaluated && (
-            <button type="button" onClick={() => navigate('/report/' + sessionId, { state: { from: '/session/' + sessionId + '/answers' } })}>View Report</button>
-          )}
         </div>
       </div>
     </>
