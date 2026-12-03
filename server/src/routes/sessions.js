@@ -47,9 +47,63 @@ router.post('/', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const sessions = await Session.find().sort({ createdAt: -1 });
-    return res.status(200).json({ sessions });
+    const sessionIds = sessions.map((item) => item._id);
+    const answers = await Answer.find({ sessionId: { $in: sessionIds } });
+    const evaluations = await Evaluation.find({ sessionId: { $in: sessionIds } });
+    const answeredBySession = {};
+    const skippedBySession = {};
+    answers.forEach((item) => {
+      const key = String(item.sessionId);
+      if (item.status === 'answered') {
+        answeredBySession[key] = (answeredBySession[key] || 0) + 1;
+      }
+      if (item.status === 'skipped') {
+        skippedBySession[key] = (skippedBySession[key] || 0) + 1;
+      }
+    });
+    const scoredBySession = {};
+    evaluations.forEach((item) => {
+      if (item.overallScore === null || item.overallScore === undefined) {
+        return;
+      }
+      const key = String(item.sessionId);
+      if (!scoredBySession[key]) {
+        scoredBySession[key] = { sum: 0, count: 0 };
+      }
+      scoredBySession[key].sum += item.overallScore;
+      scoredBySession[key].count += 1;
+    });
+    const withScores = sessions.map((item) => {
+      const key = String(item._id);
+      const scored = scoredBySession[key];
+      return {
+        ...item.toObject(),
+        overallScore: scored ? Math.round((scored.sum / scored.count) * 10) / 10 : null,
+        answeredCount: answeredBySession[key] || 0,
+        skippedCount: skippedBySession[key] || 0
+      };
+    });
+    return res.status(200).json({ sessions: withScores });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to list sessions.' });
+  }
+});
+router.delete('/:id', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: 'Session not found.' });
+  }
+  try {
+    const session = await Session.findById(req.params.id);
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found.' });
+    }
+    await SessionQuestion.deleteMany({ sessionId: session._id });
+    await Answer.deleteMany({ sessionId: session._id });
+    await Evaluation.deleteMany({ sessionId: session._id });
+    await Session.deleteOne({ _id: session._id });
+    return res.status(200).json({ deleted: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete session.' });
   }
 });
 router.get('/:id', async (req, res) => {
@@ -114,6 +168,10 @@ router.post('/:id/answers', async (req, res) => {
     const update = { transcript: answerStatus === 'skipped' ? '' : transcript.trim(), status: answerStatus };
     if (idempotencyKey) {
       update.idempotencyKey = idempotencyKey;
+    }
+    const existingAnswer = await Answer.findOne({ sessionId: session._id, questionId });
+    if (existingAnswer && (existingAnswer.transcript !== update.transcript || existingAnswer.status !== answerStatus)) {
+      await Evaluation.deleteOne({ sessionId: session._id, questionId });
     }
     const savedAnswer = await Answer.findOneAndUpdate(
       { sessionId: session._id, questionId },
@@ -196,77 +254,84 @@ router.post('/:id/evaluate', async (req, res) => {
     let pendingCount = 0;
     let skippedCount = 0;
     const evaluations = [];
-    for (const answer of orderedAnswers) {
-      const existing = await Evaluation.findOne({ sessionId: session._id, questionId: answer.questionId });
-      if (existing && existing.overallScore !== null && existing.overallScore !== undefined) {
-        evaluations.push(existing);
-        evaluatedCount += 1;
-        continue;
-      }
-      if (existing && existing.feedback === 'Cannot evaluate reliably — answer was skipped or empty.') {
-        evaluations.push(existing);
-        skippedCount += 1;
-        continue;
-      }
-      if (existing) {
-        await Evaluation.deleteOne({ _id: existing._id });
-      }
-      if (answer.status === 'skipped' || !answer.transcript || answer.transcript.trim() === '') {
-        const saved = await Evaluation.create({
-          sessionId: session._id,
-          questionId: answer.questionId,
-          scoreAccuracy: null,
-          scoreDepth: null,
-          scoreClarity: null,
-          scoreRelevance: null,
-          scoreCommunication: null,
-          overallScore: null,
-          feedback: 'Cannot evaluate reliably — answer was skipped or empty.',
-          confidence: 'low'
-        });
-        evaluations.push(saved);
-        skippedCount += 1;
-        continue;
-      }
-      const sessionQuestion = questions.find((item) => item.questionId === answer.questionId);
-      try {
-        const result = await evaluateAnswer({
-          questionText: sessionQuestion ? sessionQuestion.questionText : '',
-          topic: sessionQuestion ? sessionQuestion.topic : '',
-          difficulty: sessionQuestion ? sessionQuestion.difficulty : '',
-          transcript: answer.transcript
-        });
-        const saved = await Evaluation.create({
-          sessionId: session._id,
-          questionId: answer.questionId,
-          scoreAccuracy: result.scoreAccuracy,
-          scoreDepth: result.scoreDepth,
-          scoreClarity: result.scoreClarity,
-          scoreRelevance: result.scoreRelevance,
-          scoreCommunication: result.scoreCommunication,
-          overallScore: result.overallScore,
-          feedback: result.feedback,
-          confidence: result.confidence
-        });
-        evaluations.push(saved);
-        evaluatedCount += 1;
-      } catch (err) {
-        const saved = await Evaluation.create({
-          sessionId: session._id,
-          questionId: answer.questionId,
-          scoreAccuracy: null,
-          scoreDepth: null,
-          scoreClarity: null,
-          scoreRelevance: null,
-          scoreCommunication: null,
-          overallScore: null,
-          feedback: 'Evaluation pending — AI service failed, please retry.',
-          confidence: 'low'
-        });
-        evaluations.push(saved);
-        pendingCount += 1;
+    let nextIndex = 0;
+    async function evaluateOneAnswer() {
+      while (nextIndex < orderedAnswers.length) {
+        const currentIndex = nextIndex;
+        nextIndex += 1;
+        const answer = orderedAnswers[currentIndex];
+        const existing = await Evaluation.findOne({ sessionId: session._id, questionId: answer.questionId });
+        if (existing && existing.overallScore !== null && existing.overallScore !== undefined) {
+          evaluations.push(existing);
+          evaluatedCount += 1;
+          continue;
+        }
+        if (existing && existing.feedback === 'Cannot evaluate reliably — answer was skipped or empty.') {
+          evaluations.push(existing);
+          skippedCount += 1;
+          continue;
+        }
+        if (existing) {
+          await Evaluation.deleteOne({ _id: existing._id });
+        }
+        if (answer.status === 'skipped' || !answer.transcript || answer.transcript.trim() === '') {
+          const saved = await Evaluation.create({
+            sessionId: session._id,
+            questionId: answer.questionId,
+            scoreAccuracy: null,
+            scoreDepth: null,
+            scoreClarity: null,
+            scoreRelevance: null,
+            scoreCommunication: null,
+            overallScore: null,
+            feedback: 'Cannot evaluate reliably — answer was skipped or empty.',
+            confidence: 'low'
+          });
+          evaluations.push(saved);
+          skippedCount += 1;
+          continue;
+        }
+        const sessionQuestion = questions.find((item) => item.questionId === answer.questionId);
+        try {
+          const result = await evaluateAnswer({
+            questionText: sessionQuestion ? sessionQuestion.questionText : '',
+            topic: sessionQuestion ? sessionQuestion.topic : '',
+            difficulty: sessionQuestion ? sessionQuestion.difficulty : '',
+            transcript: answer.transcript
+          });
+          const saved = await Evaluation.create({
+            sessionId: session._id,
+            questionId: answer.questionId,
+            scoreAccuracy: result.scoreAccuracy,
+            scoreDepth: result.scoreDepth,
+            scoreClarity: result.scoreClarity,
+            scoreRelevance: result.scoreRelevance,
+            scoreCommunication: result.scoreCommunication,
+            overallScore: result.overallScore,
+            feedback: result.feedback,
+            confidence: result.confidence
+          });
+          evaluations.push(saved);
+          evaluatedCount += 1;
+        } catch (err) {
+          const saved = await Evaluation.create({
+            sessionId: session._id,
+            questionId: answer.questionId,
+            scoreAccuracy: null,
+            scoreDepth: null,
+            scoreClarity: null,
+            scoreRelevance: null,
+            scoreCommunication: null,
+            overallScore: null,
+            feedback: 'Evaluation pending — AI service failed, please retry.',
+            confidence: 'low'
+          });
+          evaluations.push(saved);
+          pendingCount += 1;
+        }
       }
     }
+    await Promise.all([evaluateOneAnswer(), evaluateOneAnswer(), evaluateOneAnswer()]);
     evaluations.sort((a, b) => {
       const pa = positionByQuestion[a.questionId] === undefined ? 9999 : positionByQuestion[a.questionId];
       const pb = positionByQuestion[b.questionId] === undefined ? 9999 : positionByQuestion[b.questionId];
@@ -275,6 +340,75 @@ router.post('/:id/evaluate', async (req, res) => {
     return res.status(200).json({ evaluations, evaluatedCount, pendingCount, skippedCount });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to evaluate session.' });
+  }
+});
+router.post('/:id/evaluations/retry', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: 'Session not found.' });
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(500).json({ error: 'GEMINI_API_KEY is not set. Set it in the server .env file and restart the server.' });
+  }
+  const body = req.body || {};
+  const questionId = body.questionId;
+  try {
+    const session = await Session.findById(req.params.id);
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found.' });
+    }
+    const sessionQuestion = await SessionQuestion.findOne({ sessionId: session._id, questionId });
+    if (!sessionQuestion) {
+      return res.status(400).json({ error: 'Question does not belong to this session.' });
+    }
+    const answer = await Answer.findOne({ sessionId: session._id, questionId });
+    if (!answer || answer.status !== 'answered' || !answer.transcript || answer.transcript.trim() === '') {
+      return res.status(400).json({ error: 'Answer must be answered before it can be evaluated.' });
+    }
+    const existing = await Evaluation.findOne({ sessionId: session._id, questionId });
+    if (existing && existing.overallScore !== null && existing.overallScore !== undefined) {
+      return res.status(200).json({ evaluation: existing });
+    }
+    try {
+      const result = await evaluateAnswer({
+        questionText: sessionQuestion.questionText,
+        topic: sessionQuestion.topic,
+        difficulty: sessionQuestion.difficulty,
+        transcript: answer.transcript
+      });
+      const saved = await Evaluation.findOneAndUpdate(
+        { sessionId: session._id, questionId },
+        {
+          scoreAccuracy: result.scoreAccuracy,
+          scoreDepth: result.scoreDepth,
+          scoreClarity: result.scoreClarity,
+          scoreRelevance: result.scoreRelevance,
+          scoreCommunication: result.scoreCommunication,
+          overallScore: result.overallScore,
+          feedback: result.feedback,
+          confidence: result.confidence
+        },
+        { upsert: true, new: true, runValidators: true }
+      );
+      return res.status(200).json({ evaluation: saved });
+    } catch (err) {
+      const saved = await Evaluation.findOneAndUpdate(
+        { sessionId: session._id, questionId },
+        {
+          scoreAccuracy: null,
+          scoreDepth: null,
+          scoreClarity: null,
+          scoreRelevance: null,
+          scoreCommunication: null,
+          overallScore: null,
+          feedback: 'Evaluation pending — AI service failed, please retry.',
+          confidence: 'low'
+        },
+        { upsert: true, new: true, runValidators: true }
+      );
+      return res.status(200).json({ evaluation: saved });
+    }
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to retry evaluation.' });
   }
 });
 router.get('/:id/evaluations', async (req, res) => {

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { apiFetch } from '../utils/api.js';
 function AnswersPage({ apiUrl }) {
   const { id: sessionId } = useParams();
   const navigate = useNavigate();
+  const headingRef = useRef(null);
   const [session, setSession] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [answersMap, setAnswersMap] = useState({});
@@ -13,6 +14,8 @@ function AnswersPage({ apiUrl }) {
   const [error, setError] = useState('');
   const [evaluating, setEvaluating] = useState(false);
   const [evalError, setEvalError] = useState('');
+  const [evaluateProgress, setEvaluateProgress] = useState('');
+  const [retryingId, setRetryingId] = useState(null);
   const [editId, setEditId] = useState(null);
   const [editText, setEditText] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
@@ -50,21 +53,94 @@ function AnswersPage({ apiUrl }) {
   useEffect(() => {
     loadAnswers();
   }, [sessionId]);
+  useEffect(() => {
+    if (!loading && headingRef.current) {
+      headingRef.current.focus();
+    }
+  }, [loading]);
   async function evaluateAnswers() {
     setEvaluating(true);
     setEvalError('');
+    setEvaluateProgress('');
+    const pendingIds = questions
+      .filter((question) => {
+        const saved = answersMap[question.questionId];
+        const evaluation = evaluations.find((item) => item.questionId === question.questionId);
+        return saved && saved.status === 'answered' && !(evaluation && evaluation.overallScore !== null && evaluation.overallScore !== undefined);
+      })
+      .map((question) => question.questionId);
+    const total = pendingIds.length;
+    let done = 0;
+    let firstError = '';
+    let queueIndex = 0;
+    async function evaluateOne() {
+      while (queueIndex < pendingIds.length) {
+        const currentIndex = queueIndex;
+        queueIndex += 1;
+        const questionId = pendingIds[currentIndex];
+        try {
+          const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations/retry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ questionId }),
+            timeoutMs: 180000
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            if (!firstError) {
+              firstError = data.error || 'Evaluation failed. Please try again.';
+            }
+          } else if (data.evaluation) {
+            setEvaluations((previous) => {
+              const exists = previous.some((item) => item.questionId === questionId);
+              if (exists) {
+                return previous.map((item) => (item.questionId === questionId ? data.evaluation : item));
+              }
+              return [...previous, data.evaluation];
+            });
+          }
+        } catch (err) {
+          if (!firstError) {
+            firstError = err.message || 'Server could not be reached. Please check that the server is running and try again.';
+          }
+        } finally {
+          done += 1;
+          setEvaluateProgress('Evaluating ' + done + ' of ' + total + '...');
+        }
+      }
+    }
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST', timeoutMs: 120000 });
+      await Promise.all([evaluateOne(), evaluateOne(), evaluateOne()]);
+      if (firstError) {
+        setEvalError(firstError);
+      }
+    } catch (err) {
+      setEvalError(err.message || 'Evaluation failed. Please try again.');
+    } finally {
+      setEvaluateProgress('');
+      setEvaluating(false);
+    }
+  }
+  async function retryEvaluation(questionId) {
+    setRetryingId(questionId);
+    setError('');
+    try {
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations/retry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId }),
+        timeoutMs: 180000
+      });
       const data = await response.json();
       if (!response.ok) {
-        setEvalError(data.error || 'Evaluation failed. Please try again.');
+        setError(data.error || 'Evaluation could not be retried. Please try again.');
         return;
       }
-      setEvaluations(data.evaluations || []);
+      setEvaluations(evaluations.map((item) => (item.questionId === questionId ? data.evaluation : item)));
     } catch (err) {
-      setEvalError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
+      setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
     } finally {
-      setEvaluating(false);
+      setRetryingId(null);
     }
   }
   async function saveEdit(questionId) {
@@ -115,7 +191,9 @@ function AnswersPage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Answers</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Answers</h2>
+            <div className="skeleton"></div>
+            <div className="skeleton"></div>
             <p>Loading answers...</p>
           </div>
         </div>
@@ -128,7 +206,7 @@ function AnswersPage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Answers</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Answers</h2>
             <p>Session id: <span className="session-id">{sessionId}</span></p>
             <p role="alert" className="error">{error}</p>
             <button type="button" onClick={loadAnswers}>Retry</button>
@@ -150,7 +228,7 @@ function AnswersPage({ apiUrl }) {
     <>
       <Header info={headerInfo} />
       <div className="container">
-        <h2>Answers</h2>
+        <h2 ref={headingRef} tabIndex={-1}>Answers</h2>
         <p>Session id: <span className="session-id">{sessionId}</span></p>
         <div className="card">
           <p>Answered: {answeredCount} / Skipped: {skippedCount} / Total: {totalCount}</p>
@@ -159,6 +237,7 @@ function AnswersPage({ apiUrl }) {
           ) : (
             <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
           )}
+          {evaluating && evaluateProgress && <p aria-live="polite">{evaluateProgress}</p>}
           {evalError && (
             <div>
               <p role="alert" className="error">{evalError}</p>
@@ -223,6 +302,12 @@ function AnswersPage({ apiUrl }) {
                         <div>
                           <p>Overall: {evaluation.overallScore} / 10 — Accuracy: {evaluation.scoreAccuracy}, Depth: {evaluation.scoreDepth}, Clarity: {evaluation.scoreClarity}, Relevance: {evaluation.scoreRelevance}, Communication: {evaluation.scoreCommunication}</p>
                           <p>{evaluation.feedback}</p>
+                        </div>
+                      )}
+                      {status === 'answered' && evaluation && !hasScore && (
+                        <div>
+                          <p>{evaluation.feedback}</p>
+                          <button type="button" className="btn-secondary" onClick={() => retryEvaluation(question.questionId)} disabled={retryingId === question.questionId}>{retryingId === question.questionId ? 'Retrying...' : 'Retry'}</button>
                         </div>
                       )}
                       {status !== 'answered' && (

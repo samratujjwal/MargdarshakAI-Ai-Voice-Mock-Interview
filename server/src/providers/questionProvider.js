@@ -43,7 +43,42 @@ function getQuestions({ topics, difficulty, count }) {
     return [];
   }
   let filtered = QUESTIONS.filter((question) => topics.includes(question.topic));
-  if (difficulty && difficulty !== 'Mixed') {
+  if (difficulty === 'Mixed') {
+    const groups = { Easy: [], Medium: [], Hard: [] };
+    filtered.forEach((question) => {
+      if (groups[question.difficulty]) {
+        groups[question.difficulty].push(question);
+      }
+    });
+    const picked = [];
+    const pointers = { Easy: 0, Medium: 0, Hard: 0 };
+    while (picked.length < count) {
+      let took = false;
+      for (const level of ['Easy', 'Medium', 'Hard']) {
+        if (picked.length >= count) {
+          break;
+        }
+        const group = groups[level];
+        if (pointers[level] < group.length) {
+          picked.push(group[pointers[level]]);
+          pointers[level] += 1;
+          took = true;
+        }
+      }
+      if (!took) {
+        break;
+      }
+    }
+    const shuffledPicked = [...picked];
+    for (let i = shuffledPicked.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const temp = shuffledPicked[i];
+      shuffledPicked[i] = shuffledPicked[j];
+      shuffledPicked[j] = temp;
+    }
+    return shuffledPicked;
+  }
+  if (difficulty) {
     filtered = filtered.filter((question) => question.difficulty === difficulty);
   }
   const shuffled = [...filtered];

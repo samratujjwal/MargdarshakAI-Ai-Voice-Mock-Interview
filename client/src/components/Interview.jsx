@@ -10,6 +10,15 @@ function Interview({ apiUrl }) {
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [typeMode, setTypeMode] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('aiVoiceMockInterviewAutoSpeak');
+      return saved === null ? true : saved === 'true';
+    } catch (err) {
+      return true;
+    }
+  });
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [localQuestions, setLocalQuestions] = useState([]);
   const [answersMap, setAnswersMap] = useState({});
   const [index, setIndex] = useState(0);
@@ -21,6 +30,7 @@ function Interview({ apiUrl }) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [speechSupported] = useState(() => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
   const recognitionRef = useRef(null);
+  const headingRef = useRef(null);
   const statusRef = useRef('Ready');
   const timerRef = useRef(null);
   const draftsRef = useRef({});
@@ -81,6 +91,15 @@ function Interview({ apiUrl }) {
       window.speechSynthesis.cancel();
     }
   }
+  function toggleAutoSpeak() {
+    const next = !autoSpeak;
+    setAutoSpeak(next);
+    try {
+      window.localStorage.setItem('aiVoiceMockInterviewAutoSpeak', String(next));
+    } catch (err) {
+      return;
+    }
+  }
   function speakQuestion() {
     if (!window.speechSynthesis || !question) {
       return;
@@ -123,7 +142,7 @@ function Interview({ apiUrl }) {
     const recognition = new Recognition();
     recognition.lang = 'en-IN';
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.maxAlternatives = 1;
     recognition.onresult = (event) => {
       let interimText = '';
@@ -204,7 +223,11 @@ function Interview({ apiUrl }) {
     setStatusBoth('Ready');
     setIndex(nextIndex);
   }
-  function moveToNextPending(map) {
+  function moveToNextAfterSave(map) {
+    if (index + 1 < localQuestions.length) {
+      goTo(index + 1);
+      return;
+    }
     const next = firstPendingIndex(localQuestions, map);
     if (next === -1) {
       navigate('/session/' + sessionId + '/complete');
@@ -245,7 +268,7 @@ function Interview({ apiUrl }) {
       clearDraft(question.questionId);
       setSaving(false);
       setStatusBoth('Ready');
-      moveToNextPending(nextMap);
+      moveToNextAfterSave(nextMap);
     } catch (err) {
       setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
       setStatusBoth('Ready');
@@ -346,6 +369,11 @@ function Interview({ apiUrl }) {
     };
   }, []);
   useEffect(() => {
+    if (loaded && headingRef.current) {
+      headingRef.current.focus();
+    }
+  }, [loaded]);
+  useEffect(() => {
     if (!loaded || !question || answersMap[question.questionId]) {
       return;
     }
@@ -353,7 +381,18 @@ function Interview({ apiUrl }) {
     writeDraft(question.questionId, draft);
   }, [finalText, interim, index, loaded]);
   useEffect(() => {
-    if (!loaded || !question) {
+    if (!session || !session.createdAt) {
+      return;
+    }
+    function updateElapsed() {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - new Date(session.createdAt).getTime()) / 1000)));
+    }
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [session]);
+  useEffect(() => {
+    if (!loaded || !question || !autoSpeak) {
       return;
     }
     speakQuestion();
@@ -365,14 +404,16 @@ function Interview({ apiUrl }) {
         timerRef.current = null;
       }
     };
-  }, [index, loaded]);
+  }, [index, loaded, autoSpeak]);
   if (!loaded) {
     return (
       <>
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Interview</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Interview</h2>
+            <div className="skeleton"></div>
+            <div className="skeleton"></div>
             <p>Loading interview...</p>
           </div>
         </div>
@@ -385,7 +426,7 @@ function Interview({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Interview</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Interview</h2>
             <p>Session id: <span className="session-id">{sessionId}</span></p>
             <p role="alert" className="error">{error || 'Interview could not be loaded. Please check that the server is running and try again.'}</p>
             <button type="button" onClick={loadInterview}>Retry</button>
@@ -401,7 +442,7 @@ function Interview({ apiUrl }) {
         <Header info={session.topics.join(', ')} />
         <div className="container">
           <div className="card">
-            <h2>Interview</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Interview</h2>
             <p>No questions in this session.</p>
             <button type="button" onClick={exitInterview}>Back to session</button>
           </div>
@@ -412,12 +453,14 @@ function Interview({ apiUrl }) {
   const saved = answersMap[question.questionId];
   const isAnswered = saved && saved.status === 'answered';
   const isSkipped = saved && saved.status === 'skipped';
+  const wordCount = finalText.trim() === '' ? 0 : finalText.trim().split(/\s+/).length;
+  const elapsedText = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0') + ':' + String(elapsedSeconds % 60).padStart(2, '0');
   const headerInfo = session.topics.join(', ') + ' — Question ' + (index + 1) + ' of ' + localQuestions.length + ' — ' + status;
   return (
     <>
       <Header info={headerInfo} />
       <div className="container with-action-bar">
-        <h2>Interview</h2>
+        <h2 ref={headingRef} tabIndex={-1}>Interview</h2>
         <p>Session id: <span className="session-id">{sessionId}</span></p>
         <div className="interview-grid">
           <div className="card">
@@ -428,6 +471,8 @@ function Interview({ apiUrl }) {
               {isSkipped && <span className="tag">Skipped</span>}
             </p>
             <p className="status-line" aria-live="polite">Status: {status}</p>
+            <p>Elapsed: {elapsedText}</p>
+            <button type="button" className="btn-secondary" onClick={toggleAutoSpeak} disabled={saving}>Auto-speak: {autoSpeak ? 'On' : 'Off'}</button>
             {!speechSupported && <p role="alert" className="error">Voice recognition is not supported in this browser. Please use Chrome on desktop.</p>}
             {error && (
               <div>
@@ -474,6 +519,8 @@ function Interview({ apiUrl }) {
                 {!finalText && !interim && <p>Your spoken answer will appear here.</p>}
               </div>
             )}
+            <p>{wordCount} words</p>
+            {wordCount > 0 && wordCount < 10 && <p>Answer is very short — add one more line?</p>}
           </div>
         </div>
       </div>

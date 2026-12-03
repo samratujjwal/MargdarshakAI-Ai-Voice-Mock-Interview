@@ -263,6 +263,16 @@ textarea {
   padding: 12px;
   margin: 12px 0;
 }
+.skeleton {
+  background: #e0e0e0;
+  border-radius: 6px;
+  height: 80px;
+  margin: 16px 0;
+}
+h2:focus {
+  outline: 3px solid #1a5fb4;
+  outline-offset: 2px;
+}
 .score-big {
   font-size: 32px;
   font-weight: 600;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { apiFetch } from '../utils/api.js';
@@ -6,6 +6,7 @@ import { STORAGE_KEY } from '../config.js';
 function SessionPage({ apiUrl }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const headingRef = useRef(null);
   const [session, setSession] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState([]);
@@ -49,13 +50,20 @@ function SessionPage({ apiUrl }) {
   function backToHome() {
     navigate('/');
   }
+  useEffect(() => {
+    if (!loading && headingRef.current) {
+      headingRef.current.focus();
+    }
+  }, [loading]);
   if (loading) {
     return (
       <>
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Session Created</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Session Created</h2>
+            <div className="skeleton"></div>
+            <div className="skeleton"></div>
             <p>Loading session...</p>
           </div>
         </div>
@@ -68,7 +76,7 @@ function SessionPage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Session Created</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Session Created</h2>
             <p>Session id: <span className="session-id">{id}</span></p>
             <p role="alert" className="error">Session not found</p>
             <div className="card-actions">
@@ -85,7 +93,7 @@ function SessionPage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Session Created</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Session Created</h2>
             <p>Session id: <span className="session-id">{id}</span></p>
             <p role="alert" className="error">{error || 'Session could not be loaded.'}</p>
             <div className="card-actions">
@@ -103,7 +111,7 @@ function SessionPage({ apiUrl }) {
       <Header info={session.topics.join(', ') + ' — ' + session.questionCount + ' questions'} />
       <div className="container">
         <div className="card">
-          <h2>Session Created</h2>
+          <h2 ref={headingRef} tabIndex={-1}>Session Created</h2>
           <p>Session id: <span className="session-id">{session._id}</span></p>
           <p>Topics: {session.topics.join(', ')}</p>
           <p>Difficulty: {session.difficulty}</p>

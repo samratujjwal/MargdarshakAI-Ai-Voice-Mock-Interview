@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { apiFetch } from '../utils/api.js';
@@ -8,6 +8,12 @@ const ALL_DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Mixed'];
 const ALL_COUNTS = [3, 5, 8, 10];
 function SetupPage({ apiUrl }) {
   const navigate = useNavigate();
+  const headingRef = useRef(null);
+  useEffect(() => {
+    if (headingRef.current) {
+      headingRef.current.focus();
+    }
+  }, []);
   const [topics, setTopics] = useState([]);
   const [difficulty, setDifficulty] = useState('Mixed');
   const [count, setCount] = useState(5);
@@ -19,6 +25,7 @@ function SetupPage({ apiUrl }) {
   const [pastError, setPastError] = useState('');
   const [savedSession, setSavedSession] = useState(null);
   const [available, setAvailable] = useState(null);
+  const [deleteId, setDeleteId] = useState(null);
   useEffect(() => {
     if (view !== 'summary') {
       return;
@@ -65,26 +72,36 @@ function SetupPage({ apiUrl }) {
       const response = await apiFetch(`${apiUrl}/api/sessions`);
       const data = await response.json();
       const list = data.sessions || [];
-      const withScores = await Promise.all(list.map(async (item) => {
-        try {
-          const reportResponse = await apiFetch(`${apiUrl}/api/sessions/${item._id}/report`);
-          const reportData = await reportResponse.json();
-          return {
-            ...item,
-            overallScore: reportData.overallScore === undefined ? null : reportData.overallScore,
-            answeredCount: reportData.counts ? reportData.counts.answered : 0,
-            skippedCount: reportData.counts ? reportData.counts.skipped : 0
-          };
-        } catch (err) {
-          return { ...item, overallScore: null, answeredCount: 0, skippedCount: 0 };
-        }
-      }));
-      setPastSessions(withScores);
+      setPastSessions(list.map((item) => ({
+        ...item,
+        overallScore: item.overallScore === undefined ? null : item.overallScore,
+        answeredCount: item.answeredCount || 0,
+        skippedCount: item.skippedCount || 0
+      })));
     } catch (err) {
       setPastError(err.message || 'Past interviews could not be loaded. Please check that the server is running and try again.');
       setPastSessions([]);
     } finally {
       setPastLoading(false);
+    }
+  }
+  async function deleteSession(sessionId) {
+    try {
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}`, { method: 'DELETE' });
+      if (!response.ok) {
+        setPastError('Interview could not be deleted. Please try again.');
+        return;
+      }
+      setPastSessions(pastSessions.filter((item) => item._id !== sessionId));
+      if (savedSession && savedSession._id === sessionId) {
+        setSavedSession(null);
+      }
+      if (window.localStorage.getItem(STORAGE_KEY) === sessionId) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      setDeleteId(null);
+    } catch (err) {
+      setPastError(err.message || 'Interview could not be deleted. Please try again.');
     }
   }
   useEffect(() => {
@@ -100,6 +117,7 @@ function SetupPage({ apiUrl }) {
       setTopics([...topics, topic]);
     }
   }
+  const trendSessions = pastSessions.filter((item) => item.overallScore !== null && item.overallScore !== undefined).slice(0, 5);
   async function confirmStart(override) {
     const createTopics = override ? override.topics : topics;
     const createDifficulty = override ? override.difficulty : difficulty;
@@ -141,7 +159,7 @@ function SetupPage({ apiUrl }) {
             )}
             {error && <p role="alert" className="error">{error}</p>}
             <div className="card-actions">
-              <button type="button" onClick={confirmStart} disabled={loading}>{loading ? 'Creating...' : 'Confirm Start'}</button>
+              <button type="button" onClick={() => confirmStart()} disabled={loading}>{loading ? 'Creating...' : 'Confirm Start'}</button>
               <button type="button" className="btn-secondary" onClick={() => setView('setup')} disabled={loading}>Back / Edit</button>
             </div>
           </div>
@@ -165,7 +183,7 @@ function SetupPage({ apiUrl }) {
           </div>
         </div>
         <div className="card">
-          <h2>Setup your interview</h2>
+          <h2 ref={headingRef} tabIndex={-1}>Setup your interview</h2>
           {loading && <p>Loading saved session...</p>}
           {error && <p role="alert" className="error">{error}</p>}
           <fieldset>
@@ -212,9 +230,26 @@ function SetupPage({ apiUrl }) {
           </div>
         )}
         <div className="card">
+          <h3>Score trend</h3>
+          {trendSessions.length < 2 ? (
+            <p>No trend yet — complete at least 2 interviews to see your trend.</p>
+          ) : (
+            trendSessions.map((item) => (
+              <div key={item._id}>
+                <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Overall {item.overallScore} / 10</p>
+                <div className="score-bar"><div className="score-bar-fill" style={{ width: (item.overallScore * 10) + '%' }}></div></div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="card">
           <h3>Past Interviews</h3>
           {pastLoading ? (
-            <p>Loading past interviews...</p>
+            <div>
+              <div className="skeleton"></div>
+              <div className="skeleton"></div>
+              <p>Loading past interviews...</p>
+            </div>
           ) : pastError ? (
             <div>
               <p role="alert" className="error">{pastError}</p>
@@ -237,6 +272,15 @@ function SetupPage({ apiUrl }) {
                   <button type="button" onClick={() => navigate('/session/' + item._id + '/answers')}>View Answers</button>
                   {inProgress && (
                     <button type="button" onClick={() => navigate('/interview/' + item._id)}>Resume</button>
+                  )}
+                  {deleteId === item._id ? (
+                    <div>
+                      <p>Delete this interview? This cannot be undone.</p>
+                      <button type="button" onClick={() => deleteSession(item._id)}>Delete</button>
+                      <button type="button" className="btn-secondary" onClick={() => setDeleteId(null)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <button type="button" className="btn-secondary" onClick={() => setDeleteId(item._id)}>Delete</button>
                   )}
                 </div>
               );

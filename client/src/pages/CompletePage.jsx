@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { apiFetch } from '../utils/api.js';
 function CompletePage({ apiUrl }) {
   const { id: sessionId } = useParams();
   const navigate = useNavigate();
+  const headingRef = useRef(null);
   const [session, setSession] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [answersMap, setAnswersMap] = useState({});
@@ -13,6 +14,8 @@ function CompletePage({ apiUrl }) {
   const [error, setError] = useState('');
   const [evaluating, setEvaluating] = useState(false);
   const [evalError, setEvalError] = useState('');
+  const [evaluateProgress, setEvaluateProgress] = useState('');
+  const [retryingId, setRetryingId] = useState(null);
   async function loadComplete() {
     setLoading(true);
     setError('');
@@ -47,21 +50,94 @@ function CompletePage({ apiUrl }) {
   useEffect(() => {
     loadComplete();
   }, [sessionId]);
+  useEffect(() => {
+    if (!loading && headingRef.current) {
+      headingRef.current.focus();
+    }
+  }, [loading]);
   async function evaluateAnswers() {
     setEvaluating(true);
     setEvalError('');
+    setEvaluateProgress('');
+    const pendingIds = questions
+      .filter((question) => {
+        const saved = answersMap[question.questionId];
+        const evaluation = evaluations.find((item) => item.questionId === question.questionId);
+        return saved && saved.status === 'answered' && !(evaluation && evaluation.overallScore !== null && evaluation.overallScore !== undefined);
+      })
+      .map((question) => question.questionId);
+    const total = pendingIds.length;
+    let done = 0;
+    let firstError = '';
+    let queueIndex = 0;
+    async function evaluateOne() {
+      while (queueIndex < pendingIds.length) {
+        const currentIndex = queueIndex;
+        queueIndex += 1;
+        const questionId = pendingIds[currentIndex];
+        try {
+          const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations/retry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ questionId }),
+            timeoutMs: 180000
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            if (!firstError) {
+              firstError = data.error || 'Evaluation failed. Please try again.';
+            }
+          } else if (data.evaluation) {
+            setEvaluations((previous) => {
+              const exists = previous.some((item) => item.questionId === questionId);
+              if (exists) {
+                return previous.map((item) => (item.questionId === questionId ? data.evaluation : item));
+              }
+              return [...previous, data.evaluation];
+            });
+          }
+        } catch (err) {
+          if (!firstError) {
+            firstError = err.message || 'Server could not be reached. Please check that the server is running and try again.';
+          }
+        } finally {
+          done += 1;
+          setEvaluateProgress('Evaluating ' + done + ' of ' + total + '...');
+        }
+      }
+    }
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST', timeoutMs: 120000 });
+      await Promise.all([evaluateOne(), evaluateOne(), evaluateOne()]);
+      if (firstError) {
+        setEvalError(firstError);
+      }
+    } catch (err) {
+      setEvalError(err.message || 'Evaluation failed. Please try again.');
+    } finally {
+      setEvaluateProgress('');
+      setEvaluating(false);
+    }
+  }
+  async function retryEvaluation(questionId) {
+    setRetryingId(questionId);
+    setError('');
+    try {
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations/retry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId }),
+        timeoutMs: 180000
+      });
       const data = await response.json();
       if (!response.ok) {
-        setEvalError(data.error || 'Evaluation failed. Please try again.');
+        setError(data.error || 'Evaluation could not be retried. Please try again.');
         return;
       }
-      setEvaluations(data.evaluations || []);
+      setEvaluations(evaluations.map((item) => (item.questionId === questionId ? data.evaluation : item)));
     } catch (err) {
-      setEvalError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
+      setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
     } finally {
-      setEvaluating(false);
+      setRetryingId(null);
     }
   }
   function backToHome() {
@@ -73,7 +149,9 @@ function CompletePage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Interview Complete</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Interview Complete</h2>
+            <div className="skeleton"></div>
+            <div className="skeleton"></div>
             <p>Loading result...</p>
           </div>
         </div>
@@ -86,7 +164,7 @@ function CompletePage({ apiUrl }) {
         <Header info={null} />
         <div className="container">
           <div className="card">
-            <h2>Interview Complete</h2>
+            <h2 ref={headingRef} tabIndex={-1}>Interview Complete</h2>
             <p>Session id: <span className="session-id">{sessionId}</span></p>
             <p role="alert" className="error">{error}</p>
             <button type="button" onClick={loadComplete}>Retry</button>
@@ -109,7 +187,7 @@ function CompletePage({ apiUrl }) {
       <Header info={headerInfo} />
       <div className="container">
         <div className="card">
-          <h2>Interview Complete</h2>
+          <h2 ref={headingRef} tabIndex={-1}>Interview Complete</h2>
           <p>Session id: <span className="session-id">{sessionId}</span></p>
           <p>Answered: {answeredCount}</p>
           <p>Skipped: {skippedCount}</p>
@@ -120,6 +198,7 @@ function CompletePage({ apiUrl }) {
           ) : (
             <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
           )}
+          {evaluating && evaluateProgress && <p aria-live="polite">{evaluateProgress}</p>}
           {evalError && (
             <div>
               <p role="alert" className="error">{evalError}</p>
@@ -140,7 +219,12 @@ function CompletePage({ apiUrl }) {
                   <p className="question-text">{itemQuestion ? itemQuestion.questionText : item.questionId}</p>
                   {shortTranscript && <p>Your answer: {shortTranscript}</p>}
                   {item.overallScore === null || item.overallScore === undefined ? (
-                    <p>{item.feedback}</p>
+                    <div>
+                      <p>{item.feedback}</p>
+                      {itemAnswer && itemAnswer.status === 'answered' && (
+                        <button type="button" className="btn-secondary" onClick={() => retryEvaluation(item.questionId)} disabled={retryingId === item.questionId}>{retryingId === item.questionId ? 'Retrying...' : 'Retry'}</button>
+                      )}
+                    </div>
                   ) : (
                     <div>
                       <p>Overall: {item.overallScore} / 10 — Accuracy: {item.scoreAccuracy}, Depth: {item.scoreDepth}, Clarity: {item.scoreClarity}, Relevance: {item.scoreRelevance}, Communication: {item.scoreCommunication}</p>
