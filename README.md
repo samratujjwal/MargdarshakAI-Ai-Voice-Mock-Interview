@@ -106,6 +106,19 @@ Base URL is the server root (locally `http://localhost:5000`).
 | GET | `/api/sessions/:id/evaluations` | Get a session's evaluations in question order | 200 `{evaluations}` | 404 session not found |
 | GET | `/api/sessions/:id/report` | Get the structured report for a session | 200 `{session, counts, overallScore, summary, strengths, improvementAreas, items, isComplete}` | 404 session not found |
 
+## Browser routes
+
+These are the pages in the browser address bar (client, locally `http://localhost:5173`). They are different from the API routes above — the API runs on the server (`http://localhost:5000`), the pages run in the browser.
+
+| Path | Page | What it shows |
+| --- | --- | --- |
+| `/` | Setup | Interview setup form + Past Interviews history |
+| `/session/:id` | Session Created | The created session with its questions in order |
+| `/interview/:id` | Interview | Voice interview for that session (resumes where you left off) |
+| `/report/:id` | Report | Structured report for that session |
+
+Any other path goes back to `/`. Refreshing any page keeps you on that page — the interview resumes at the first unanswered question.
+
 ## Database schema
 
 MongoDB database `ai-mock-interview`, 4 collections. All models use Mongoose timestamps (`createdAt`, `updatedAt`).
@@ -368,3 +381,23 @@ Pehle saare buttons ek jagah pile the — user ko samajh nahi aata tha kaunsa bu
 1. Sticky action bar kya hoti hai? Sticky action bar ek bar hai jo screen ke neeche chipki rehti hai — page scroll karo to bhi wahi rehti hai. Isse Submit aur mic button hamesha haath ke paas rehte hain, user ko upar scroll nahi karna padta.
 2. Visual hierarchy kya hoti hai? Visual hierarchy ka matlab hai sabse zaroori cheez sabse pehle dikhe — primary button dark aur bada, secondary outline me, text button halka. Isse user bina soche sahi button pehchan leta hai.
 3. Card layout kyon use karte hain? Card layout me har section ek alag dabbe me hota hai — question alag, transcript alag, report ka har hissa alag. Isse page scan karna aasan hota hai aur har cheez ki jagah saaf rehti hai.
+
+## Routes — Client-Side Routing
+
+### Kya badla
+
+Ab har screen ka apna URL hai: `/` setup, `/session/:id` session created, `/interview/:id` interview, `/report/:id` report. Har step par address bar badalta hai, browser ka Back/Forward kaam karta hai, aur kisi bhi page ko refresh karo to wahi page khulta hai — interview wahi se resume hota hai jahan chhoda tha. Galat URL likho to app setup page par wapas le jata hai. Header me MargdarshakAI par click karo to setup page khulta hai. Server API, evaluation, report logic — kuch nahi badla.
+
+### Kaise banaya
+
+react-router-dom (v7) add kiya — React ka standard routing library. App.jsx ab sirf router shell hai: BrowserRouter ke andar 4 Routes. Setup aur Session alag page components hain (`client/src/pages/`), Interview aur Report ab URL se session id lete hain (`useParams`) aur khud server se session load karte hain — isiliye direct link ya refresh bhi kaam karta hai. Navigation `navigate()` se hoti hai, Back button report se wahi jagah wapas le jata hai jahan se aaye the (`location.state`). Vercel par refresh kaam kare, isliye `vercel.json` me SPA fallback rewrite add kiya — har path `index.html` par jata hai.
+
+### Kyon aise banaya
+
+Pehle app ek hi page tha — React state se screen badalta tha, URL hamesha `localhost:5173` rehta tha. Isse user link share nahi kar sakta tha, refresh par wapas setup par aa jata tha, aur reviewer ko samajh nahi aata tha kaunsa step kahan hai. Proper routes se har screen ka apna pata hai — real platform jaisa behaviour, aur demo me har step dikhana aasan hai.
+
+### Interview Q&A
+
+1. Client-side routing kya hoti hai? Client-side routing ka matlab hai page badle par browser server se naya page maange bina URL badal de — React hi naya screen dikha deta hai. Isse app tez lagta hai aur har screen ka apna URL hota hai, jaise kisi real website me.
+2. SPA fallback kya hota hai? SPA fallback ka matlab hai server har URL par wahi ek `index.html` bhej de — phir React URL padh kar sahi page dikhata hai. Iske bina refresh par `/report/123` mangne par server 404 de deta, kyunki wo file disk par nahi hai.
+3. Deep link kya hota hai? Deep link wo URL hai jo seedha app ke andar kisi page par le jaye — jaise `/report/abc123` kholo to seedha us session ki report khule, setup se shuru kiye bina. Yehi isliye kaam karta hai kyunki har page khud server se apna data load karta hai.

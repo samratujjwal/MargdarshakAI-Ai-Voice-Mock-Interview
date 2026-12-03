@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../utils/api.js';
+import { STORAGE_KEY } from '../config.js';
 import Header from './Header.jsx';
-function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }) {
+function Interview({ apiUrl }) {
+  const { id: sessionId } = useParams();
+  const navigate = useNavigate();
+  const [session, setSession] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [typeMode, setTypeMode] = useState(false);
-  const [localQuestions, setLocalQuestions] = useState(questions);
+  const [localQuestions, setLocalQuestions] = useState([]);
   const [answersMap, setAnswersMap] = useState({});
   const [index, setIndex] = useState(0);
   const [status, setStatus] = useState('Ready');
@@ -25,7 +30,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
   const draftsRef = useRef({});
   const question = localQuestions[index];
   function draftKey(questionId) {
-    return 'aiVoiceMockInterviewDraft:' + session._id + ':' + questionId;
+    return 'aiVoiceMockInterviewDraft:' + sessionId + ':' + questionId;
   }
   function readDraft(questionId) {
     try {
@@ -238,7 +243,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
     setError('');
     const idempotencyKey = window.crypto.randomUUID();
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/answers`, {
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/answers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ questionId: question.questionId, transcript, status: answerStatus }),
@@ -272,7 +277,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
     setStatusBoth('Saving');
     setError('');
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/complete`, { method: 'POST' });
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/complete`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) {
         setError(data.error || 'Interview could not be ended. Please try again.');
@@ -292,7 +297,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
     setEvaluating(true);
     setEvalError('');
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/evaluate`, { method: 'POST' });
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) {
         setEvalError(data.error || 'Evaluation failed. Please try again.');
@@ -312,27 +317,39 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    onExit();
+    navigate('/session/' + sessionId);
+  }
+  function backToSetup() {
+    stopListening();
+    cancelSpeaking();
+    window.localStorage.removeItem(STORAGE_KEY);
+    navigate('/');
   }
   async function loadInterview() {
     setLoadFailed(false);
     setError('');
     try {
-      const questionsResponse = await apiFetch(`${apiUrl}/api/sessions/${session._id}/questions`);
+      const sessionResponse = await apiFetch(`${apiUrl}/api/sessions/${sessionId}`);
+      const sessionData = await sessionResponse.json();
+      if (!sessionResponse.ok) {
+        throw new Error(sessionData.error || 'Session could not be loaded.');
+      }
+      setSession(sessionData.session);
+      const questionsResponse = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/questions`);
       const questionsData = await questionsResponse.json();
       const fetchedQuestions = questionsData.questions || [];
       if (fetchedQuestions.length > 0) {
         setLocalQuestions(fetchedQuestions);
       }
-      const answersResponse = await apiFetch(`${apiUrl}/api/sessions/${session._id}/answers`);
+      const answersResponse = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/answers`);
       const answersData = await answersResponse.json();
       const map = {};
       (answersData.answers || []).forEach((item) => {
         map[item.questionId] = { transcript: item.transcript, status: item.status };
       });
       setAnswersMap(map);
-      const list = fetchedQuestions.length > 0 ? fetchedQuestions : questions;
-      if (session.status === 'completed') {
+      const list = fetchedQuestions;
+      if (sessionData.session.status === 'completed') {
         setCompleted(countsFrom(map, list.length));
       } else {
         const firstPending = firstPendingIndex(list, map);
@@ -379,7 +396,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
     }
     async function loadEvaluations() {
       try {
-        const response = await apiFetch(`${apiUrl}/api/sessions/${session._id}/evaluations`);
+        const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations`);
         const data = await response.json();
         if (response.ok) {
           setEvaluations(data.evaluations || []);
@@ -411,7 +428,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
         <div className="container">
           <div className="card">
             <h2>Interview Complete</h2>
-            <p>Session id: <span className="session-id">{session._id}</span></p>
+            <p>Session id: <span className="session-id">{sessionId}</span></p>
             <p>Answered: {completed.answeredCount}</p>
             <p>Skipped: {completed.skippedCount}</p>
             <p>Total questions: {completed.totalCount}</p>
@@ -451,8 +468,8 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
             </div>
           )}
           <div className="card-actions">
-            <button type="button" onClick={onViewReport}>View Report</button>
-            <button type="button" className="btn-secondary" onClick={onSetup}>Back to Setup</button>
+            <button type="button" onClick={() => navigate('/report/' + sessionId, { state: { from: '/session/' + sessionId } })}>View Report</button>
+            <button type="button" className="btn-secondary" onClick={backToSetup}>Back to Setup</button>
           </div>
         </div>
       </>
@@ -478,7 +495,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
         <div className="container">
           <div className="card">
             <h2>Interview</h2>
-            <p>Session id: <span className="session-id">{session._id}</span></p>
+            <p>Session id: <span className="session-id">{sessionId}</span></p>
             <p role="alert" className="error">{error || 'Interview could not be loaded. Please check that the server is running and try again.'}</p>
             <button type="button" onClick={loadInterview}>Retry</button>
             <button type="button" className="btn-secondary" onClick={exitInterview}>Back to session</button>
@@ -510,7 +527,7 @@ function Interview({ session, questions, apiUrl, onExit, onSetup, onViewReport }
       <Header info={headerInfo} />
       <div className="container with-action-bar">
         <h2>Interview</h2>
-        <p>Session id: <span className="session-id">{session._id}</span></p>
+        <p>Session id: <span className="session-id">{sessionId}</span></p>
         <div className="interview-grid">
           <div className="card">
             <p className="question-meta">Question {index + 1} of {localQuestions.length} — Topic: {question.topic} — Difficulty: {question.difficulty}</p>

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../utils/api.js';
 import Header from './Header.jsx';
-function Report({ sessionId, apiUrl, onBack }) {
+function Report({ apiUrl }) {
+  const { id: sessionId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const backTo = location.state && location.state.from ? location.state.from : '/';
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,7 +70,7 @@ function Report({ sessionId, apiUrl, onBack }) {
             <h2>Interview Report</h2>
             <p role="alert" className="error">{error}</p>
             <button type="button" onClick={loadReport}>Retry</button>
-            <button type="button" className="btn-secondary" onClick={onBack}>Back</button>
+            <button type="button" className="btn-secondary" onClick={() => navigate(backTo)}>Back</button>
           </div>
         </div>
       </>
@@ -79,7 +84,7 @@ function Report({ sessionId, apiUrl, onBack }) {
           <div className="card">
             <h2>Interview Report</h2>
             <p>No report found for this session.</p>
-            <button type="button" onClick={onBack}>Back</button>
+            <button type="button" onClick={() => navigate(backTo)}>Back</button>
           </div>
         </div>
       </>
@@ -160,7 +165,7 @@ function Report({ sessionId, apiUrl, onBack }) {
           </div>
         )}
         <div className="card-actions">
-          <button type="button" onClick={onBack}>Back</button>
+          <button type="button" onClick={() => navigate(backTo)}>Back</button>
           <button type="button" className="btn-secondary" onClick={() => window.print()}>Print</button>
         </div>
       </div>
