@@ -7,6 +7,9 @@ function Report({ apiUrl }) {
   const location = useLocation();
   const navigate = useNavigate();
   const backTo = location.state && location.state.from ? location.state.from : '/';
+  function goBack() {
+    navigate(backTo);
+  }
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -32,7 +35,7 @@ function Report({ apiUrl }) {
     setEvaluating(true);
     setError('');
     try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST' });
+      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST', timeoutMs: 120000 });
       const data = await response.json();
       if (!response.ok) {
         setError(data.error || 'Evaluation failed. Please try again.');
@@ -70,7 +73,7 @@ function Report({ apiUrl }) {
             <h2>Interview Report</h2>
             <p role="alert" className="error">{error}</p>
             <button type="button" onClick={loadReport}>Retry</button>
-            <button type="button" className="btn-secondary" onClick={() => navigate(backTo)}>Back</button>
+            <button type="button" className="btn-secondary" onClick={goBack}>Back</button>
           </div>
         </div>
       </>
@@ -84,7 +87,7 @@ function Report({ apiUrl }) {
           <div className="card">
             <h2>Interview Report</h2>
             <p>No report found for this session.</p>
-            <button type="button" onClick={() => navigate(backTo)}>Back</button>
+            <button type="button" onClick={goBack}>Back</button>
           </div>
         </div>
       </>
@@ -165,7 +168,7 @@ function Report({ apiUrl }) {
           </div>
         )}
         <div className="card-actions">
-          <button type="button" onClick={() => navigate(backTo)}>Back</button>
+          <button type="button" onClick={goBack}>Back</button>
           <button type="button" className="btn-secondary" onClick={() => window.print()}>Print</button>
         </div>
       </div>

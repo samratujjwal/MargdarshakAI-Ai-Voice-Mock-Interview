@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../utils/api.js';
-import { STORAGE_KEY } from '../config.js';
 import Header from './Header.jsx';
 function Interview({ apiUrl }) {
   const { id: sessionId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [session, setSession] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -19,10 +19,6 @@ function Interview({ apiUrl }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [completed, setCompleted] = useState(null);
-  const [evaluations, setEvaluations] = useState([]);
-  const [evaluating, setEvaluating] = useState(false);
-  const [evalError, setEvalError] = useState('');
   const [speechSupported] = useState(() => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
   const recognitionRef = useRef(null);
   const statusRef = useRef('Ready');
@@ -60,14 +56,6 @@ function Interview({ apiUrl }) {
   function setStatusBoth(value) {
     statusRef.current = value;
     setStatus(value);
-  }
-  function countsFrom(map, total) {
-    const values = Object.values(map);
-    return {
-      answeredCount: values.filter((item) => item.status === 'answered').length,
-      skippedCount: values.filter((item) => item.status === 'skipped').length,
-      totalCount: total
-    };
   }
   function firstPendingIndex(list, map) {
     for (let i = 0; i < list.length; i += 1) {
@@ -223,7 +211,7 @@ function Interview({ apiUrl }) {
   function moveToNextPending(map) {
     const next = firstPendingIndex(localQuestions, map);
     if (next === -1) {
-      setCompleted(countsFrom(map, localQuestions.length));
+      navigate('/session/' + sessionId + '/complete');
       return;
     }
     goTo(next);
@@ -284,30 +272,13 @@ function Interview({ apiUrl }) {
         setStatusBoth('Ready');
         return;
       }
-      setCompleted({ answeredCount: data.answeredCount, skippedCount: data.skippedCount, totalCount: data.totalCount });
       setStatusBoth('Ready');
+      navigate('/session/' + sessionId + '/complete');
     } catch (err) {
       setError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
       setStatusBoth('Ready');
     } finally {
       setSaving(false);
-    }
-  }
-  async function evaluateAnswers() {
-    setEvaluating(true);
-    setEvalError('');
-    try {
-      const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluate`, { method: 'POST' });
-      const data = await response.json();
-      if (!response.ok) {
-        setEvalError(data.error || 'Evaluation failed. Please try again.');
-        return;
-      }
-      setEvaluations(data.evaluations || []);
-    } catch (err) {
-      setEvalError(err.message || 'Server could not be reached. Please check that the server is running and try again.');
-    } finally {
-      setEvaluating(false);
     }
   }
   function exitInterview() {
@@ -318,12 +289,6 @@ function Interview({ apiUrl }) {
       timerRef.current = null;
     }
     navigate('/session/' + sessionId);
-  }
-  function backToSetup() {
-    stopListening();
-    cancelSpeaking();
-    window.localStorage.removeItem(STORAGE_KEY);
-    navigate('/');
   }
   async function loadInterview() {
     setLoadFailed(false);
@@ -350,20 +315,21 @@ function Interview({ apiUrl }) {
       setAnswersMap(map);
       const list = fetchedQuestions;
       if (sessionData.session.status === 'completed') {
-        setCompleted(countsFrom(map, list.length));
-      } else {
-        const firstPending = firstPendingIndex(list, map);
-        if (firstPending === -1 && list.length > 0) {
-          setCompleted(countsFrom(map, list.length));
-        } else {
-          const target = firstPending > 0 ? firstPending : 0;
-          setIndex(target);
-          const targetQuestion = list[target];
-          if (targetQuestion) {
-            const saved = map[targetQuestion.questionId];
-            setFinalText(saved && saved.status === 'answered' ? saved.transcript : readDraft(targetQuestion.questionId));
-          }
-        }
+        navigate('/session/' + sessionId + '/complete', { replace: true });
+        return;
+      }
+      const firstPending = firstPendingIndex(list, map);
+      if (firstPending === -1 && list.length > 0) {
+        navigate('/session/' + sessionId + '/complete', { replace: true });
+        return;
+      }
+      const requestedIndex = location.state && typeof location.state.questionIndex === 'number' ? location.state.questionIndex : null;
+      const target = requestedIndex !== null && requestedIndex >= 0 && requestedIndex < list.length ? requestedIndex : (firstPending > 0 ? firstPending : 0);
+      setIndex(target);
+      const targetQuestion = list[target];
+      if (targetQuestion) {
+        const saved = map[targetQuestion.questionId];
+        setFinalText(saved && saved.status === 'answered' ? saved.transcript : readDraft(targetQuestion.questionId));
       }
     } catch (err) {
       setLoadFailed(true);
@@ -391,24 +357,7 @@ function Interview({ apiUrl }) {
     writeDraft(question.questionId, draft);
   }, [finalText, interim, index, loaded]);
   useEffect(() => {
-    if (!completed) {
-      return;
-    }
-    async function loadEvaluations() {
-      try {
-        const response = await apiFetch(`${apiUrl}/api/sessions/${sessionId}/evaluations`);
-        const data = await response.json();
-        if (response.ok) {
-          setEvaluations(data.evaluations || []);
-        }
-      } catch (err) {
-        setEvaluations([]);
-      }
-    }
-    loadEvaluations();
-  }, [completed]);
-  useEffect(() => {
-    if (!loaded || completed || !question) {
+    if (!loaded || !question) {
       return;
     }
     speakQuestion();
@@ -421,60 +370,6 @@ function Interview({ apiUrl }) {
       }
     };
   }, [index, loaded]);
-  if (completed) {
-    return (
-      <>
-        <Header info={session.topics.join(', ') + ' — Completed'} />
-        <div className="container">
-          <div className="card">
-            <h2>Interview Complete</h2>
-            <p>Session id: <span className="session-id">{sessionId}</span></p>
-            <p>Answered: {completed.answeredCount}</p>
-            <p>Skipped: {completed.skippedCount}</p>
-            <p>Total questions: {completed.totalCount}</p>
-            <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
-            {evalError && (
-              <div>
-                <p role="alert" className="error">{evalError}</p>
-                <button type="button" onClick={evaluateAnswers} disabled={evaluating}>Retry</button>
-              </div>
-            )}
-          </div>
-          {evaluations.length > 0 && (
-            <div className="card">
-              <h3>Evaluation</h3>
-              {evaluations.map((item) => {
-                const itemQuestion = localQuestions.find((entry) => entry.questionId === item.questionId);
-                const itemAnswer = answersMap[item.questionId];
-                const transcript = itemAnswer ? itemAnswer.transcript : '';
-                const shortTranscript = transcript.length > 120 ? transcript.slice(0, 120) + '...' : transcript;
-                return (
-                  <div key={item.questionId}>
-                    <p className="question-text">{itemQuestion ? itemQuestion.questionText : item.questionId}</p>
-                    {shortTranscript && <p>Your answer: {shortTranscript}</p>}
-                    {item.overallScore === null || item.overallScore === undefined ? (
-                      <p>{item.feedback}</p>
-                    ) : (
-                      <div>
-                        <p>Accuracy: {item.scoreAccuracy} / 10, Depth: {item.scoreDepth} / 10, Clarity: {item.scoreClarity} / 10, Relevance: {item.scoreRelevance} / 10, Communication: {item.scoreCommunication} / 10</p>
-                        <p>Overall: {item.overallScore} / 10</p>
-                        <p>{item.feedback}</p>
-                        <p>Confidence: {item.confidence}</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <div className="card-actions">
-            <button type="button" onClick={() => navigate('/report/' + sessionId, { state: { from: '/session/' + sessionId } })}>View Report</button>
-            <button type="button" className="btn-secondary" onClick={backToSetup}>Back to Setup</button>
-          </div>
-        </div>
-      </>
-    );
-  }
   if (!loaded) {
     return (
       <>

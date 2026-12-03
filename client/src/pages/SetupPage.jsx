@@ -16,37 +16,60 @@ function SetupPage({ apiUrl }) {
   const [error, setError] = useState('');
   const [pastSessions, setPastSessions] = useState([]);
   const [pastLoading, setPastLoading] = useState(false);
+  const [pastError, setPastError] = useState('');
+  const [savedSession, setSavedSession] = useState(null);
   useEffect(() => {
     const savedId = window.localStorage.getItem(STORAGE_KEY);
-    if (savedId) {
-      navigate('/session/' + savedId, { replace: true });
+    if (!savedId) {
+      return;
     }
-  }, [navigate]);
+    async function loadSavedSession() {
+      try {
+        const response = await apiFetch(`${apiUrl}/api/sessions/${savedId}`);
+        const data = await response.json();
+        if (!response.ok) {
+          window.localStorage.removeItem(STORAGE_KEY);
+          return;
+        }
+        setSavedSession(data.session);
+      } catch (err) {
+        setSavedSession(null);
+      }
+    }
+    loadSavedSession();
+  }, [apiUrl]);
+  async function loadPastSessions() {
+    setPastLoading(true);
+    setPastError('');
+    try {
+      const response = await apiFetch(`${apiUrl}/api/sessions`);
+      const data = await response.json();
+      const list = data.sessions || [];
+      const withScores = await Promise.all(list.map(async (item) => {
+        try {
+          const reportResponse = await apiFetch(`${apiUrl}/api/sessions/${item._id}/report`);
+          const reportData = await reportResponse.json();
+          return {
+            ...item,
+            overallScore: reportData.overallScore === undefined ? null : reportData.overallScore,
+            answeredCount: reportData.counts ? reportData.counts.answered : 0,
+            skippedCount: reportData.counts ? reportData.counts.skipped : 0
+          };
+        } catch (err) {
+          return { ...item, overallScore: null, answeredCount: 0, skippedCount: 0 };
+        }
+      }));
+      setPastSessions(withScores);
+    } catch (err) {
+      setPastError(err.message || 'Past interviews could not be loaded. Please check that the server is running and try again.');
+      setPastSessions([]);
+    } finally {
+      setPastLoading(false);
+    }
+  }
   useEffect(() => {
     if (view !== 'setup') {
       return;
-    }
-    async function loadPastSessions() {
-      setPastLoading(true);
-      try {
-        const response = await apiFetch(`${apiUrl}/api/sessions`);
-        const data = await response.json();
-        const list = data.sessions || [];
-        const withScores = await Promise.all(list.map(async (item) => {
-          try {
-            const reportResponse = await apiFetch(`${apiUrl}/api/sessions/${item._id}/report`);
-            const reportData = await reportResponse.json();
-            return { ...item, overallScore: reportData.overallScore === undefined ? null : reportData.overallScore };
-          } catch (err) {
-            return { ...item, overallScore: null };
-          }
-        }));
-        setPastSessions(withScores);
-      } catch (err) {
-        setPastSessions([]);
-      } finally {
-        setPastLoading(false);
-      }
     }
     loadPastSessions();
   }, [view, apiUrl]);
@@ -142,19 +165,45 @@ function SetupPage({ apiUrl }) {
             <button type="button" onClick={() => setView('summary')} disabled={topics.length === 0}>Start</button>
           </div>
         </div>
+        {savedSession && (
+          <div className="card">
+            <h3>Resume last interview</h3>
+            <p>{new Date(savedSession.createdAt).toLocaleString('en-IN')} — Topics: {savedSession.topics.join(', ')}, Difficulty: {savedSession.difficulty}, Questions: {savedSession.questionCount}, Status: {savedSession.status}</p>
+            <div className="card-actions">
+              <button type="button" onClick={() => navigate('/session/' + savedSession._id)}>Resume last interview</button>
+            </div>
+          </div>
+        )}
         <div className="card">
           <h3>Past Interviews</h3>
           {pastLoading ? (
             <p>Loading past interviews...</p>
+          ) : pastError ? (
+            <div>
+              <p role="alert" className="error">{pastError}</p>
+              <button type="button" onClick={loadPastSessions}>Retry</button>
+            </div>
           ) : pastSessions.length === 0 ? (
             <p>No interviews yet — start your first one.</p>
           ) : (
-            pastSessions.map((item) => (
-              <div key={item._id} className="history-row">
-                <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Topics: {item.topics.join(', ')}, Difficulty: {item.difficulty}, Status: {item.status}, Questions: {item.questionCount}, Overall: {item.overallScore === null || item.overallScore === undefined ? 'Not evaluated' : item.overallScore + ' / 10'}</p>
-                <button type="button" onClick={() => navigate('/report/' + item._id, { state: { from: '/' } })}>View Report</button>
-              </div>
-            ))
+            pastSessions.map((item) => {
+              const isCompleted = item.status === 'completed';
+              const inProgress = !isCompleted && (item.answeredCount + item.skippedCount) > 0;
+              const statusLabel = isCompleted ? 'Completed' : inProgress ? 'In Progress' : 'Not evaluated';
+              const isEvaluated = item.overallScore !== null && item.overallScore !== undefined;
+              return (
+                <div key={item._id} className="history-row">
+                  <p>{new Date(item.createdAt).toLocaleString('en-IN')} — Topics: {item.topics.join(', ')}, Difficulty: {item.difficulty}, Status: {statusLabel}, Questions: {item.questionCount}, Overall: {isEvaluated ? item.overallScore + ' / 10' : 'Not evaluated'}</p>
+                  {isEvaluated && (
+                    <button type="button" onClick={() => navigate('/report/' + item._id, { state: { from: '/' } })}>View Report</button>
+                  )}
+                  <button type="button" onClick={() => navigate('/session/' + item._id + '/answers')}>View Answers</button>
+                  {inProgress && (
+                    <button type="button" onClick={() => navigate('/interview/' + item._id)}>Resume</button>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
