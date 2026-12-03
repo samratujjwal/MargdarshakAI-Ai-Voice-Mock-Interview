@@ -119,9 +119,6 @@ function SessionPage({ apiUrl }) {
             {!isCompleted && (
               <button type="button" onClick={() => navigate('/interview/' + session._id)}>{inProgress ? 'Resume' : 'Start Interview'}</button>
             )}
-            {inProgress && (
-              <button type="button" className="btn-secondary" onClick={() => navigate('/interview/' + session._id)}>Start Interview</button>
-            )}
             <button type="button" className="btn-secondary" onClick={() => navigate('/session/' + session._id + '/answers')}>View Answers</button>
             <button type="button" className="btn-secondary" onClick={backToHome}>Back to Home</button>
           </div>

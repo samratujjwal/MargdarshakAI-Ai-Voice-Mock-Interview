@@ -159,9 +159,6 @@ function AnswersPage({ apiUrl }) {
           ) : (
             <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
           )}
-          {answeredCount === 0 && (
-            <button type="button" disabled>Evaluate Answers</button>
-          )}
           {evalError && (
             <div>
               <p role="alert" className="error">{evalError}</p>
@@ -185,6 +182,8 @@ function AnswersPage({ apiUrl }) {
               const status = saved ? saved.status : 'pending';
               const transcript = saved && saved.status === 'answered' ? saved.transcript : '';
               const isEditing = editId === question.questionId;
+              const evaluation = evaluations.find((item) => item.questionId === question.questionId);
+              const hasScore = evaluation && evaluation.overallScore !== null && evaluation.overallScore !== undefined;
               return (
                 <div key={question.questionId} className="report-card">
                   <p className="question-meta">Question {questionIndex + 1} of {totalCount} — Topic: {question.topic} — Difficulty: {question.difficulty}</p>
@@ -220,6 +219,12 @@ function AnswersPage({ apiUrl }) {
                           <button type="button" className="btn-secondary" onClick={() => goToQuestion(questionIndex)}>Re-record</button>
                         </div>
                       )}
+                      {status === 'answered' && hasScore && (
+                        <div>
+                          <p>Overall: {evaluation.overallScore} / 10 — Accuracy: {evaluation.scoreAccuracy}, Depth: {evaluation.scoreDepth}, Clarity: {evaluation.scoreClarity}, Relevance: {evaluation.scoreRelevance}, Communication: {evaluation.scoreCommunication}</p>
+                          <p>{evaluation.feedback}</p>
+                        </div>
+                      )}
                       {status !== 'answered' && (
                         <button type="button" className="btn-secondary" onClick={() => goToQuestion(questionIndex)}>Answer now</button>
                       )}
@@ -232,9 +237,6 @@ function AnswersPage({ apiUrl }) {
         )}
         <div className="card-actions">
           <button type="button" className="btn-secondary" onClick={() => navigate('/session/' + sessionId)}>Back to Session</button>
-          {answeredCount > 0 && (
-            <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
-          )}
           {hasEvaluated && (
             <button type="button" onClick={() => navigate('/report/' + sessionId, { state: { from: '/session/' + sessionId + '/answers' } })}>View Report</button>
           )}

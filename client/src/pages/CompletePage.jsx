@@ -120,9 +120,6 @@ function CompletePage({ apiUrl }) {
           ) : (
             <button type="button" onClick={evaluateAnswers} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate Answers'}</button>
           )}
-          {answeredCount === 0 && (
-            <button type="button" disabled>Evaluate Answers</button>
-          )}
           {evalError && (
             <div>
               <p role="alert" className="error">{evalError}</p>

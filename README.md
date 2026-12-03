@@ -16,6 +16,12 @@ Demo URL: User to fill after deploy
 - Structured report: overall score, summary, strengths, areas to improve, one card per question.
 - History: past interviews listed latest first with their overall scores, each with its own report.
 - Responsive and accessible: works at 360px and 1280px, keyboard-only flow, visible focus, status announced to screen readers.
+- Per-answer scores on the Answers page: overall score, 5 criteria and feedback on each answered question's card.
+- Score bars and print-friendly report: big overall score with a bar, one bar per criterion, and a print view that shows only the report.
+- Honest strengths: only areas averaging 7 or above are listed, otherwise the report says so plainly.
+- Question-availability warning: the summary tells you when fewer questions exist than you asked for.
+- Demo interview button: one click starts a 3-question React Easy session.
+- Real health check: `GET /health` reports the database connection and server uptime.
 
 ## Tech stack
 
@@ -93,8 +99,9 @@ Base URL is the server root (locally `http://localhost:5000`).
 
 | Method | Path | Purpose | Success | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/health` | Server health check | 200 `{"status":"ok","day":1}` | — |
+| GET | `/health` | Server health check | 200 `{"status":"ok","db":"connected","uptimeSeconds":<number>}` | — |
 | GET | `/` | Server running message | 200 text | — |
+| GET | `/api/questions/available?topics=React,Node.js&difficulty=Hard` | How many questions match the topics and difficulty | 200 `{available}` | 400 invalid topics or difficulty |
 | POST | `/api/sessions` | Create a session (topics, difficulty, count) | 201 `{session, questions}` | 400 invalid topics, difficulty or count |
 | GET | `/api/sessions` | List sessions, latest first | 200 `{sessions}` | — |
 | GET | `/api/sessions/:id` | Get one session | 200 `{session}` | 404 session not found |
@@ -407,3 +414,7 @@ Pehle app ek hi page tha — React state se screen badalta tha, URL hamesha `loc
 ## Pages Upgrade
 
 Har screen ab apna page hai: Home (`/`) setup + history, Session (`/session/:id`) questions preview + Start/Resume/View Answers, Interview (`/interview/:id`) voice interview, Answers (`/session/:id/answers`) har jawab ka card — edit, re-record, skip wale ko Answer now — aur Evaluate sirf tab jab kam se kam ek jawab ho, Complete (`/session/:id/complete`) counts + mini-scores + View Answers/Report, Report (`/report/:id`) poori report. Interview ka Complete screen ab alag page hai — Interview End wahi redirect karta hai. Koi API, scoring ya evaluation logic nahi badla; sirf pages aur navigation badle hain.
+
+## Phase 1 — Pre-Submit Polish
+
+Duplicate buttons removed: one Evaluate button on the Answers and Complete pages, one Start/Resume button on the Session page, and one Repeat Question button in the interview action bar. The Answers page now shows each answered question's overall score, 5 criteria and feedback on its own card. The report shows a big overall score with a score bar, one bar per criterion, and a print view that hides the header and buttons so only the report prints. Strengths only list criteria averaging 7 or above, and the report says plainly when no area reaches 7. The summary warns when fewer questions exist than asked for, and a demo button starts a 3-question React Easy interview in one click. The health endpoint now reports the real database connection and server uptime. No scoring, evaluation or speech logic changed.

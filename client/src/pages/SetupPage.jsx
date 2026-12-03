@@ -18,6 +18,26 @@ function SetupPage({ apiUrl }) {
   const [pastLoading, setPastLoading] = useState(false);
   const [pastError, setPastError] = useState('');
   const [savedSession, setSavedSession] = useState(null);
+  const [available, setAvailable] = useState(null);
+  useEffect(() => {
+    if (view !== 'summary') {
+      return;
+    }
+    async function loadAvailable() {
+      try {
+        const response = await apiFetch(`${apiUrl}/api/questions/available?topics=${encodeURIComponent(topics.join(','))}&difficulty=${encodeURIComponent(difficulty)}`);
+        const data = await response.json();
+        if (response.ok) {
+          setAvailable(data.available);
+        } else {
+          setAvailable(null);
+        }
+      } catch (err) {
+        setAvailable(null);
+      }
+    }
+    loadAvailable();
+  }, [view, apiUrl, topics, difficulty]);
   useEffect(() => {
     const savedId = window.localStorage.getItem(STORAGE_KEY);
     if (!savedId) {
@@ -80,14 +100,17 @@ function SetupPage({ apiUrl }) {
       setTopics([...topics, topic]);
     }
   }
-  async function confirmStart() {
+  async function confirmStart(override) {
+    const createTopics = override ? override.topics : topics;
+    const createDifficulty = override ? override.difficulty : difficulty;
+    const createCount = override ? override.count : count;
     setLoading(true);
     setError('');
     try {
       const response = await apiFetch(`${apiUrl}/api/sessions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topics, difficulty, count })
+        body: JSON.stringify({ topics: createTopics, difficulty: createDifficulty, count: createCount })
       });
       const data = await response.json();
       if (!response.ok) {
@@ -113,6 +136,9 @@ function SetupPage({ apiUrl }) {
             <p>Difficulty: {difficulty}</p>
             <p>Question count: {count}</p>
             <p>Questions come from the mock provider.</p>
+            {available !== null && available < count && (
+              <p className="error">Only {available} questions are available for this selection (you asked for {count}).</p>
+            )}
             {error && <p role="alert" className="error">{error}</p>}
             <div className="card-actions">
               <button type="button" onClick={confirmStart} disabled={loading}>{loading ? 'Creating...' : 'Confirm Start'}</button>
@@ -127,6 +153,17 @@ function SetupPage({ apiUrl }) {
     <>
       <Header info={null} />
       <div className="container">
+        <div className="card">
+          <h3>How it works</h3>
+          <ol>
+            <li>Choose topics, difficulty and question count.</li>
+            <li>Answer each question by voice (or type instead).</li>
+            <li>Get scores, feedback and a full report.</li>
+          </ol>
+          <div className="card-actions">
+            <button type="button" className="btn-secondary" onClick={() => confirmStart({ topics: ['React'], difficulty: 'Easy', count: 3 })} disabled={loading}>{loading ? 'Creating...' : 'Try a demo interview'}</button>
+          </div>
+        </div>
         <div className="card">
           <h2>Setup your interview</h2>
           {loading && <p>Loading saved session...</p>}

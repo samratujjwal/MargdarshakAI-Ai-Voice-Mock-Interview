@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const connectDB = require('./db/connection');
 const healthRouter = require('./routes/health');
+const questionsRouter = require('./routes/questions');
 const sessionsRouter = require('./routes/sessions');
 const app = express();
 const allowedOrigins = ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175'];
@@ -13,6 +14,7 @@ if (process.env.CLIENT_URL && !allowedOrigins.includes(process.env.CLIENT_URL)) 
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 app.use('/health', healthRouter);
+app.use('/api/questions', questionsRouter);
 app.use('/api/sessions', sessionsRouter);
 app.get('/', (req, res) => {
   res.send('AI Voice Mock Interview API is running');

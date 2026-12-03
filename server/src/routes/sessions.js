@@ -349,8 +349,7 @@ router.get('/:id/report', async (req, res) => {
     const sortedAsc = averages.filter((item) => item.average !== null).sort((a, b) => a.average - b.average);
     let strengths = [];
     if (sortedDesc.length > 0) {
-      const strong = sortedDesc.filter((item) => item.average >= 7).slice(0, 2);
-      strengths = (strong.length > 0 ? strong : sortedDesc.slice(0, 2)).map((item) => ({ name: item.name, average: item.average }));
+      strengths = sortedDesc.filter((item) => item.average >= 7).slice(0, 2).map((item) => ({ name: item.name, average: item.average }));
     }
     const improvementAreas = sortedAsc.slice(0, 2).map((item) => ({ name: item.name, average: item.average, tip: item.tip }));
     const isComplete = session.status === 'completed';

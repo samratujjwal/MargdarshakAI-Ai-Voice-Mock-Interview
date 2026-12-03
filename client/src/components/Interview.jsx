@@ -111,10 +111,6 @@ function Interview({ apiUrl }) {
       setStatusBoth('Ready');
     }
   }
-  function retrySpeak() {
-    cancelSpeaking();
-    speakQuestion();
-  }
   function startListening() {
     if (!speechSupported) {
       setError('Voice recognition is not supported in this browser. Please use Chrome on desktop.');
@@ -446,7 +442,6 @@ function Interview({ apiUrl }) {
                 <button type="button" className="btn-secondary" onClick={() => setShowConfirm(false)} disabled={saving}>Cancel</button>
               </div>
             )}
-            <button type="button" className="btn-text" onClick={retrySpeak} disabled={status === 'Listening' || saving}>Retry Speech</button>
             <div>
               <button type="button" className="btn-secondary" onClick={() => goTo(index - 1)} disabled={index <= 0 || saving}>Previous question</button>
               <button type="button" className="btn-secondary" onClick={() => goTo(index + 1)} disabled={index >= localQuestions.length - 1 || saving}>Next question</button>

@@ -263,6 +263,39 @@ textarea {
   padding: 12px;
   margin: 12px 0;
 }
+.score-big {
+  font-size: 32px;
+  font-weight: 600;
+}
+.score-bar {
+  height: 12px;
+  background: #e0e0e0;
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 4px 0 12px 0;
+}
+.score-bar-fill {
+  height: 100%;
+  background: #2f3e4e;
+}
+@media print {
+  .app-header {
+    display: none;
+  }
+  .card-actions {
+    display: none;
+  }
+  button {
+    display: none;
+  }
+  .action-bar {
+    display: none;
+  }
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+}
 ol {
   padding-left: 24px;
 }

@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../utils/api.js';
 import Header from './Header.jsx';
+function scoreBar(label, value) {
+  return (
+    <div>
+      <p>{label}: {value} / 10</p>
+      <div className="score-bar"><div className="score-bar-fill" style={{ width: (value * 10) + '%' }}></div></div>
+    </div>
+  );
+}
 function Report({ apiUrl }) {
   const { id: sessionId } = useParams();
   const location = useLocation();
@@ -112,7 +120,10 @@ function Report({ apiUrl }) {
               <button type="button" onClick={evaluateAndReload} disabled={evaluating}>{evaluating ? 'Evaluating...' : 'Evaluate'}</button>
             </div>
           ) : (
-            <p>Overall score: {report.overallScore} / 10</p>
+            <div>
+              <p className="score-big">Overall score: {report.overallScore} / 10</p>
+              <div className="score-bar"><div className="score-bar-fill" style={{ width: (report.overallScore * 10) + '%' }}></div></div>
+            </div>
           )}
           {error && <p role="alert" className="error">{error}</p>}
         </div>
@@ -128,6 +139,12 @@ function Report({ apiUrl }) {
                 <li key={item.name}>{item.name}: {item.average} / 10</li>
               ))}
             </ul>
+          </div>
+        )}
+        {report.overallScore !== null && report.overallScore !== undefined && report.strengths.length === 0 && (
+          <div className="card">
+            <h3>Strengths</h3>
+            <p>No clear strengths yet — all areas are below 7 out of 10. Keep practising.</p>
           </div>
         )}
         {report.improvementAreas.length > 0 && (
@@ -155,8 +172,12 @@ function Report({ apiUrl }) {
                 {item.transcript && <p>Your answer: {item.transcript}</p>}
                 {item.scores ? (
                   <div>
-                    <p>Accuracy: {item.scores.accuracy} / 10, Depth: {item.scores.depth} / 10, Clarity: {item.scores.clarity} / 10, Relevance: {item.scores.relevance} / 10, Communication: {item.scores.communication} / 10</p>
                     <p>Overall: {item.scores.overall} / 10</p>
+                    {scoreBar('Accuracy', item.scores.accuracy)}
+                    {scoreBar('Depth', item.scores.depth)}
+                    {scoreBar('Clarity', item.scores.clarity)}
+                    {scoreBar('Relevance', item.scores.relevance)}
+                    {scoreBar('Communication', item.scores.communication)}
                     <p>{item.feedback}</p>
                     <p>Confidence: {item.confidence}</p>
                   </div>
