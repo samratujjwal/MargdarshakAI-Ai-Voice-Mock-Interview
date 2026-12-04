@@ -9,7 +9,7 @@ const sessionsRouter = require("./routes/sessions");
 const app = express();
 const allowedOrigins = [
   "https://margdarshak-ai-ai-voice-mock-interv.vercel.app",
-  "http://localhost:5174",
+  "http://localhost:5173",
   "http://localhost:5175",
 ];
 if (

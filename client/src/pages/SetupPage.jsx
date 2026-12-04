@@ -26,6 +26,11 @@ function SetupPage({ apiUrl }) {
   const [savedSession, setSavedSession] = useState(null);
   const [available, setAvailable] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
+  const [backendStatus, setBackendStatus] = useState('starting');
+  const healthAttempts = useRef(0);
+  const healthTimer = useRef(null);
+  const healthActive = useRef(false);
+  const healthCycle = useRef(0);
   useEffect(() => {
     if (view !== 'summary') {
       return;
@@ -64,6 +69,60 @@ function SetupPage({ apiUrl }) {
       }
     }
     loadSavedSession();
+  }, [apiUrl]);
+  function stopHealthPolling() {
+    if (healthTimer.current) {
+      clearInterval(healthTimer.current);
+      healthTimer.current = null;
+    }
+  }
+  async function checkBackendHealth(cycle, attempt) {
+    if (cycle !== healthCycle.current) {
+      return;
+    }
+    setBackendStatus('starting');
+    try {
+      const response = await apiFetch(`${apiUrl}/health`, { timeoutMs: 90000 });
+      const data = await response.json();
+      if (cycle !== healthCycle.current) {
+        return;
+      }
+      if (response.ok && data.status === 'ok') {
+        healthActive.current = true;
+        stopHealthPolling();
+        setBackendStatus('active');
+      } else if (attempt >= 5 && !healthActive.current) {
+        setBackendStatus('failed');
+      }
+    } catch (err) {
+      if (attempt >= 5 && cycle === healthCycle.current && !healthActive.current) {
+        setBackendStatus('failed');
+      }
+    }
+  }
+  function startHealthPolling() {
+    stopHealthPolling();
+    healthCycle.current += 1;
+    healthActive.current = false;
+    healthAttempts.current = 1;
+    const cycle = healthCycle.current;
+    checkBackendHealth(cycle, 1);
+    healthTimer.current = setInterval(() => {
+      if (healthActive.current || healthAttempts.current >= 5) {
+        stopHealthPolling();
+        return;
+      }
+      healthAttempts.current += 1;
+      checkBackendHealth(cycle, healthAttempts.current);
+    }, 10000);
+  }
+  function retryConnection() {
+    startHealthPolling();
+    loadPastSessions();
+  }
+  useEffect(() => {
+    startHealthPolling();
+    return () => stopHealthPolling();
   }, [apiUrl]);
   async function loadPastSessions() {
     setPastLoading(true);
@@ -183,6 +242,21 @@ function SetupPage({ apiUrl }) {
           </div>
         </div>
         <div className="card">
+          <h3>Backend status</h3>
+          {backendStatus === 'starting' && (
+            <p aria-live="polite">Starting the backend — please wait, it can take up to a minute.</p>
+          )}
+          {backendStatus === 'active' && (
+            <p aria-live="polite">Backend is active — you can start your mock interview.</p>
+          )}
+          {backendStatus === 'failed' && (
+            <div>
+              <p role="alert" className="error">Server could not be reached. Check that the server is running, then press Retry.</p>
+              <button type="button" onClick={retryConnection}>Retry</button>
+            </div>
+          )}
+        </div>
+        <div className="card">
           <h2 ref={headingRef} tabIndex={-1}>Setup your interview</h2>
           {loading && <p>Loading saved session...</p>}
           {error && <p role="alert" className="error">{error}</p>}
@@ -250,13 +324,13 @@ function SetupPage({ apiUrl }) {
               <div className="skeleton"></div>
               <p>Loading past interviews...</p>
             </div>
-          ) : pastError ? (
+          ) : pastError && backendStatus !== 'failed' ? (
             <div>
               <p role="alert" className="error">{pastError}</p>
-              <button type="button" onClick={loadPastSessions}>Retry</button>
+              <button type="button" onClick={retryConnection}>Retry</button>
             </div>
           ) : pastSessions.length === 0 ? (
-            <p>No interviews yet — start your first one.</p>
+            backendStatus === 'failed' ? null : <p>No interviews yet — start your first one.</p>
           ) : (
             pastSessions.map((item) => {
               const isCompleted = item.status === 'completed';
